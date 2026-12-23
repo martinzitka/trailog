@@ -26,6 +26,10 @@ dependencies {
     implementation(libs.ktor.server.default.headers)
     implementation(libs.ktor.server.call.logging)
     implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.ktor.server.auth)
+    implementation(libs.ktor.server.auth.jwt)
+    implementation(libs.ktor.server.rate.limit)
+    implementation(libs.bouncycastle.prov)
 
     implementation(libs.postgresql)
     implementation(libs.hikari)
