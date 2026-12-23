@@ -18,14 +18,17 @@ recording spike has been removed — the app is now real code with application i
 |---|---|---|
 | `:core` | Pure Kotlin/JVM. Domain models, geodesy, IDs, statistics, GPX parsing. Zero Android/Ktor. | — |
 | `:app`  | Android app: Compose UI, Room, the recording foreground service. | `:core` |
+| `:server` | Ktor backend on PostgreSQL + PostGIS: sync, backup, analysis, web viewing. | `:core` |
+| `:tools:importer` | JVM CLI that turns a Sports Tracker export into a Trailog archive. | `:core` |
 
-`:server` and `:tools:importer` arrive at M3 and M2. See
+See
 [`docs/adr/`](docs/adr) for architecture decisions.
 
 ## Prerequisites
 
 - JDK 17
 - Android SDK: platform 35, build-tools 35 (for `:app`)
+- A running Docker daemon (for `:server`'s tests, which use a real PostGIS via Testcontainers)
 - A `local.properties` at the repo root with `sdk.dir=<your Android SDK path>` (gitignored)
 
 ## Build & test
