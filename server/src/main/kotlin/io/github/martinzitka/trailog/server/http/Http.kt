@@ -66,6 +66,8 @@ fun Application.installHttp(config: ServerConfig) {
             allowMethod(HttpMethod.Delete)
             allowHeader(HttpHeaders.Authorization)
             allowHeader(HttpHeaders.ContentType)
+            // Required on the cookie-authenticated auth routes (ADR 0029, CSRF).
+            allowHeader("X-Trailog-Client")
             allowCredentials = true
         }
     }

@@ -83,6 +83,36 @@ before designing this, and most of what follows matches it.
   indistinguishable from an id that does not exist.
 - Changing a password revokes every other session of that user.
 
+### HTTP API
+
+All under `/api/v1`, JSON, unknown fields rejected with `400 bad_request`. Every route under
+`/api/v1/auth/` is rate-limited per client address (20 a minute).
+
+| Route | Credential | Result |
+|---|---|---|
+| `POST /auth/login` `{username, password, clientType}` | none | mobile: `{accessToken, refreshToken, expiresIn}`; web: `{accessToken, expiresIn}` and the cookie |
+| `POST /auth/register` `{inviteCode, username, password, clientType}` | invite code | `201`, as login. `400 invalid_invite`, `409 username_taken` |
+| `POST /auth/refresh` | refresh token on its channel | as login. `401 invalid_token` |
+| `POST /auth/logout` | refresh token on its channel | `204`, also when the session was already over |
+| `GET /me` | access token | `{id, username, displayName, role}` |
+| `GET /auth/sessions`, `DELETE /auth/sessions/{id}` | access token | own sessions only; `404` otherwise |
+| `POST /auth/password` `{currentPassword, newPassword}` | access token | `204`; `403 invalid_credentials` for a wrong current password |
+| `POST /invites`, `GET /invites`, `DELETE /invites/{id}` | access token, admin | `403 forbidden` for anyone else |
+
+- **Logout takes the refresh token, not the access token,** on the same channel as refresh
+  (body for mobile; cookie plus the CSRF checks for web). Signing out has to work after the
+  access token has expired, and the refresh token is the credential being retired.
+- **A cookie-channel request** is any request carrying the cookie or `X-Trailog-Client`. It needs
+  both the header and an `Origin` that is on the CORS allowlist or is `TRAILOG_PUBLIC_URL` itself
+  (a same-origin web app sends its own origin), else `403`.
+- **With `TRAILOG_PASSWORD_LOGIN=false`** login, register and password change are not routed at
+  all and answer `404` like any unknown path. Refresh, logout, sessions and `/me` stay, because
+  identity-provider sessions use them.
+- A wrong current password on password change counts towards the per-username backoff, like a
+  failed sign-in, so a stolen access token cannot be used to guess the password quickly.
+- The invite is checked before the username, so someone without a valid code cannot use
+  registration to find out which usernames exist.
+
 ### MFA
 
 TOTP is in the backlog. `mfa_factors` exists so it needs no reshaping. When TOTP is built, sign-in

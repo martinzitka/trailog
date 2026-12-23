@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.server.config
 
+import io.github.martinzitka.trailog.server.auth.Secrets
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -12,6 +13,8 @@ class ServerConfigTest {
         "TRAILOG_DB_URL" to "jdbc:postgresql://db/trailog",
         "TRAILOG_DB_USER" to "trailog",
         "TRAILOG_DB_PASSWORD" to "s3cret-value",
+        "TRAILOG_JWT_SECRET" to Secrets.token(32),
+        "TRAILOG_PUBLIC_URL" to "https://trailog.example",
     )
 
     @Test

@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.server.auth
 
+import java.sql.Connection
 import java.sql.ResultSet
 import java.sql.SQLException
 import java.sql.Timestamp
@@ -43,20 +44,28 @@ class UserRepository(private val dataSource: DataSource) {
         role: Role = Role.USER,
         displayName: String? = null,
         id: UUID = UUID.randomUUID(),
+    ): User = dataSource.connection.use { c -> create(c, username, passwordHash, role, displayName, id) }
+
+    /** [create] on the caller's [connection], so it can share a transaction (invite redemption). */
+    fun create(
+        connection: Connection,
+        username: String,
+        passwordHash: String?,
+        role: Role = Role.USER,
+        displayName: String? = null,
+        id: UUID = UUID.randomUUID(),
     ): User {
         require(isValidUsername(username)) { "invalid username" }
         try {
-            dataSource.connection.use { c ->
-                c.prepareStatement(
-                    "INSERT INTO users (id, username, display_name, role, password_hash) VALUES (?, ?, ?, ?, ?)",
-                ).use { st ->
-                    st.setObject(1, id)
-                    st.setString(2, username)
-                    st.setString(3, displayName)
-                    st.setString(4, role.db)
-                    st.setString(5, passwordHash)
-                    st.executeUpdate()
-                }
+            connection.prepareStatement(
+                "INSERT INTO users (id, username, display_name, role, password_hash) VALUES (?, ?, ?, ?, ?)",
+            ).use { st ->
+                st.setObject(1, id)
+                st.setString(2, username)
+                st.setString(3, displayName)
+                st.setString(4, role.db)
+                st.setString(5, passwordHash)
+                st.executeUpdate()
             }
         } catch (e: SQLException) {
             if (e.sqlState == UNIQUE_VIOLATION) throw UsernameTakenException()
