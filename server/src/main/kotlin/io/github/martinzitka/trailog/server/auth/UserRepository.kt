@@ -80,7 +80,11 @@ class UserRepository(private val dataSource: DataSource) {
         queryOne("SELECT $COLUMNS FROM users WHERE lower(username) = lower(?)") { it.setString(1, username.trim()) }
 
     fun setPassword(id: UUID, passwordHash: String?, now: Instant): Boolean =
-        dataSource.connection.use { c ->
+        dataSource.connection.use { c -> setPassword(c, id, passwordHash, now) }
+
+    /** As [setPassword], on the caller's [connection] so it can share a transaction. */
+    fun setPassword(connection: Connection, id: UUID, passwordHash: String?, now: Instant): Boolean =
+        connection.let { c ->
             c.prepareStatement("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").use { st ->
                 st.setString(1, passwordHash)
                 st.setTimestamp(2, Timestamp.from(now))
@@ -90,7 +94,11 @@ class UserRepository(private val dataSource: DataSource) {
         }
 
     fun setDisabled(id: UUID, disabled: Boolean, now: Instant): Boolean =
-        dataSource.connection.use { c ->
+        dataSource.connection.use { c -> setDisabled(c, id, disabled, now) }
+
+    /** As [setDisabled], on the caller's [connection] so it can share a transaction. */
+    fun setDisabled(connection: Connection, id: UUID, disabled: Boolean, now: Instant): Boolean =
+        connection.let { c ->
             c.prepareStatement("UPDATE users SET disabled_at = ?, updated_at = ? WHERE id = ?").use { st ->
                 st.setTimestamp(1, if (disabled) Timestamp.from(now) else null)
                 st.setTimestamp(2, Timestamp.from(now))

@@ -7,5 +7,6 @@ environment variable or `.env` file.
 | File | Used by | Create with |
 |---|---|---|
 | `db_password` | `db` (sets the password on first start) and `server` | `openssl rand -base64 32 > infra/secrets/db_password` |
+| `jwt_secret` | `server` (signs access tokens) | `openssl rand -base64 48 > infra/secrets/jwt_secret` |
 
 See [`../README.md`](../README.md) for the full setup, including file permissions.

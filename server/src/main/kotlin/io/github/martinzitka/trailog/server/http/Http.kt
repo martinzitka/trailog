@@ -73,6 +73,10 @@ fun Application.installHttp(config: ServerConfig) {
     }
 
     install(StatusPages) {
+        // RateLimit answers 429 with an empty body; give it the same shape as every other error.
+        status(HttpStatusCode.TooManyRequests) { call, status ->
+            call.respond(status, ErrorBody("rate_limited"))
+        }
         exception<BadRequestException> { call, _ ->
             call.respond(HttpStatusCode.BadRequest, ErrorBody("bad_request"))
         }

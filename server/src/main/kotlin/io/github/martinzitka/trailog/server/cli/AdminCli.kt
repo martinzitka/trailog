@@ -7,7 +7,9 @@ import io.github.martinzitka.trailog.server.auth.Secrets
 import io.github.martinzitka.trailog.server.auth.User
 import io.github.martinzitka.trailog.server.auth.UserRepository
 import io.github.martinzitka.trailog.server.auth.UsernameTakenException
+import io.github.martinzitka.trailog.server.db.transaction
 import java.io.PrintStream
+import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Clock
 import java.time.Duration
@@ -75,8 +77,11 @@ class AdminCli(
         val user = existing(c.username)
         val hash = newPasswordHash()
         val now = clock.instant()
-        users.setPassword(user.id, hash, now)
-        val revoked = revokeSessions(user.id, "password_changed", now)
+        // One transaction: a new password with the old sessions still live is not a state to leave.
+        val revoked = dataSource.transaction { tx ->
+            users.setPassword(tx, user.id, hash, now)
+            revokeSessions(tx, user.id, "password_changed", now)
+        }
         out.println("Password set for '${user.username}'. Signed out of $revoked ${sessions(revoked)}.")
         if (user.disabled) out.println("Note: '${user.username}' is disabled; run enable-user to allow sign-in.")
     }
@@ -94,8 +99,10 @@ class AdminCli(
     private fun disableUser(c: Command.DisableUser) {
         val user = existing(c.username)
         val now = clock.instant()
-        if (!user.disabled) users.setDisabled(user.id, true, now)
-        val revoked = revokeSessions(user.id, "disabled", now)
+        val revoked = dataSource.transaction { tx ->
+            if (!user.disabled) users.setDisabled(tx, user.id, true, now)
+            revokeSessions(tx, user.id, "disabled", now)
+        }
         val state = if (user.disabled) "was already disabled" else "disabled"
         out.println("'${user.username}' $state. Signed out of $revoked ${sessions(revoked)}.")
     }
@@ -130,9 +137,8 @@ class AdminCli(
     }
 
     /** Ends every live session of [userId], which kills its refresh tokens and access tokens. */
-    private fun revokeSessions(userId: UUID, reason: String, now: Instant): Int =
-        dataSource.connection.use { c ->
-            c.prepareStatement(
+    private fun revokeSessions(c: Connection, userId: UUID, reason: String, now: Instant): Int =
+        c.prepareStatement(
                 "UPDATE auth_sessions SET revoked_at = ?, revoke_reason = ? WHERE user_id = ? AND revoked_at IS NULL",
             ).use { st ->
                 st.setTimestamp(1, Timestamp.from(now))
@@ -140,7 +146,6 @@ class AdminCli(
                 st.setObject(3, userId)
                 st.executeUpdate()
             }
-        }
 
     /**
      * Stores a new invite with no creator (the CLI is not a user). Deliberately local to the CLI:

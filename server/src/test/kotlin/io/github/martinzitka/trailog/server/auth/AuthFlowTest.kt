@@ -32,6 +32,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import org.junit.jupiter.api.Test
 import java.time.Clock
@@ -442,9 +443,11 @@ class AuthFlowTest {
 
     @Test
     fun `the auth routes are rate limited per client address`() = withServer {
-        val statuses = (1..AuthLimits.RATE_LIMIT_REQUESTS + 1).map {
-            client.refreshMobile(Secrets.token()).status
+        val responses = (1..AuthLimits.RATE_LIMIT_REQUESTS + 1).map {
+            client.refreshMobile(Secrets.token())
         }
+        val statuses = responses.map { it.status }
+        assertEquals("""{"error":"rate_limited"}""", responses.last().bodyAsText())
         assertTrue(statuses.take(AuthLimits.RATE_LIMIT_REQUESTS).all { it == HttpStatusCode.Unauthorized }, "$statuses")
         assertEquals(HttpStatusCode.TooManyRequests, statuses.last())
         // Routes outside /auth are not limited by it.

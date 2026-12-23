@@ -47,10 +47,11 @@ experimental debug builds are installed alongside.
 ## Run the server
 
 The server and its PostgreSQL + PostGIS database run under Docker Compose. Create the database
-password first; there is no default:
+password and the token signing key first; there are no defaults:
 
 ```bash
 openssl rand -base64 32 > infra/secrets/db_password
+openssl rand -base64 48 > infra/secrets/jwt_secret
 docker compose -f infra/docker-compose.yml up -d --build
 curl http://127.0.0.1:8080/health   # {"status":"ok"}
 ```
@@ -122,11 +123,11 @@ Draining the battery to shutdown and rebooting is a manual, one-time test — it
 ## Server administration
 
 The server has no sign-up page and no default account. Accounts and invites are managed with
-subcommands of the server binary (`bin/server` in the `installDist` output; inside the Docker
-image the path depends on where the image installs it, shown here as `<server binary>`):
+subcommands of the server binary: `bin/server` in the `installDist` output, and
+`/opt/trailog/bin/server` in the Docker image.
 
 ```bash
-docker compose -f infra/docker-compose.yml exec server <server binary> create-user --username alice --admin
+docker compose -f infra/docker-compose.yml exec server /opt/trailog/bin/server create-user --username alice --admin
 ```
 
 | Command | What it does |
@@ -143,7 +144,7 @@ otherwise it reads the first line of stdin, so a password can come from a file o
 `exec -T` so Compose does not allocate a terminal):
 
 ```bash
-docker compose -f infra/docker-compose.yml exec -T server <server binary> set-password --username alice < password.txt
+docker compose -f infra/docker-compose.yml exec -T server /opt/trailog/bin/server set-password --username alice < password.txt
 ```
 
 The commands need only `TRAILOG_DB_URL`, `TRAILOG_DB_USER` and `TRAILOG_DB_PASSWORD` (or their
