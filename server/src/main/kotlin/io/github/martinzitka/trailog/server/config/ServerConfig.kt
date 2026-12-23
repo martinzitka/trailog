@@ -26,12 +26,7 @@ data class ServerConfig(
             return ServerConfig(
                 host = reader.optional("TRAILOG_HOST") ?: "0.0.0.0",
                 port = reader.optional("TRAILOG_PORT")?.let { parsePort(it) } ?: 8080,
-                database = DatabaseConfig(
-                    url = reader.required("TRAILOG_DB_URL"),
-                    user = reader.required("TRAILOG_DB_USER"),
-                    password = reader.required("TRAILOG_DB_PASSWORD"),
-                    maxPoolSize = reader.optional("TRAILOG_DB_POOL_SIZE")?.toIntOrNull() ?: 10,
-                ),
+                database = DatabaseConfig.fromEnvironment(env),
                 corsOrigins = reader.optional("TRAILOG_CORS_ORIGINS")
                     ?.split(',')
                     ?.map { it.trim() }
@@ -106,6 +101,19 @@ data class DatabaseConfig(
 ) {
     override fun toString(): String =
         "DatabaseConfig(url=$url, user=$user, password=***, maxPoolSize=$maxPoolSize)"
+
+    companion object {
+        /** The database settings alone, for the admin CLI, which needs nothing else to run. */
+        fun fromEnvironment(env: Map<String, String> = System.getenv()): DatabaseConfig {
+            val reader = EnvReader(env)
+            return DatabaseConfig(
+                url = reader.required("TRAILOG_DB_URL"),
+                user = reader.required("TRAILOG_DB_USER"),
+                password = reader.required("TRAILOG_DB_PASSWORD"),
+                maxPoolSize = reader.optional("TRAILOG_DB_POOL_SIZE")?.toIntOrNull() ?: 10,
+            )
+        }
+    }
 }
 
 internal class EnvReader(private val env: Map<String, String>) {

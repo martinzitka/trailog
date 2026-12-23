@@ -61,4 +61,12 @@ class ServerConfigTest {
             ServerConfig.fromEnvironment(minimal + ("TRAILOG_PORT" to "99999"))
         }
     }
+
+    @Test
+    fun `database settings alone need only the database variables`() {
+        val db = DatabaseConfig.fromEnvironment(minimal)
+        assertEquals(ServerConfig.fromEnvironment(minimal).database, db)
+        assertEquals(10, db.maxPoolSize)
+        assertFailsWith<IllegalArgumentException> { DatabaseConfig.fromEnvironment(minimal - "TRAILOG_DB_URL") }
+    }
 }

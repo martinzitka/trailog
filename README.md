@@ -119,6 +119,37 @@ After each, reopen the app and confirm the fix count kept climbing (no lost poin
 interruption) and a **new segment** began. Swiping from recents must **not** stop recording.
 Draining the battery to shutdown and rebooting is a manual, one-time test — it cannot be scripted.
 
+## Server administration
+
+The server has no sign-up page and no default account. Accounts and invites are managed with
+subcommands of the server binary (`bin/server` in the `installDist` output; inside the Docker
+image the path depends on where the image installs it, shown here as `<server binary>`):
+
+```bash
+docker compose -f infra/docker-compose.yml exec server <server binary> create-user --username alice --admin
+```
+
+| Command | What it does |
+|---|---|
+| `create-user --username <name> [--admin] [--display-name <name>] [--no-password]` | Creates an account. `--no-password` makes one that signs in only through an identity provider. |
+| `set-password --username <name>` | Sets a new password and signs the user out everywhere. The break-glass path. |
+| `create-invite [--days <1-30>]` | Prints a single-use invite code (7 days by default). Only its hash is stored, so it is shown once. |
+| `disable-user --username <name>` | Blocks sign-in and signs the user out everywhere. |
+| `enable-user --username <name>` | Allows a disabled user to sign in again. |
+| `help` | Prints the usage text. |
+
+Passwords are never given as arguments. In a terminal the command asks twice without echoing;
+otherwise it reads the first line of stdin, so a password can come from a file or a pipe (use
+`exec -T` so Compose does not allocate a terminal):
+
+```bash
+docker compose -f infra/docker-compose.yml exec -T server <server binary> set-password --username alice < password.txt
+```
+
+The commands need only `TRAILOG_DB_URL`, `TRAILOG_DB_USER` and `TRAILOG_DB_PASSWORD` (or their
+`_FILE` variants), apply any pending migrations first, and exit 0 on success, 1 on failure and
+2 on a usage error. With no command, or `serve`, the binary starts the server.
+
 ## License
 
 TBD.
