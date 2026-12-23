@@ -27,11 +27,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # The action's default package list includes the legacy "tools" package, which the SDK
+      # repository no longer serves, so the default fails outright. Name what the build needs.
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
       # check = build + unit tests (:core, :app) + Android lint.
       - name: Run checks

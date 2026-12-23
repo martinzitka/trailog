@@ -112,4 +112,85 @@ class StatisticsTest {
         assertEquals(0.0, stats.averageSpeed, 0.0)
         assertEquals(1, stats.pointCount)
     }
+
+    // ---- max speed -----------------------------------------------------------------------------
+    //
+    // Regression cover for a real defect: 427 of 1,138 imported tracks stored a max speed above
+    // their type's plausible ceiling, the worst being 1,138 m/s — Mach 3.3 — on a bicycle. One
+    // stray GPS fix is enough, because a maximum takes the single most extreme hop by definition.
+
+    @Test
+    fun `max speed ignores a hop too fast to be real and reports the fastest real one`() {
+        // Three ordinary ~7.15 m/s running hops, then a fix that teleports ~715 m in one second
+        // and snaps straight back — the classic single-fix GPS outlier.
+        val pts = listOf(
+            pt(0, 0, 50.0, 14.0000),
+            pt(1, 0, 50.0, 14.0001),
+            pt(2, 0, 50.0, 14.0002),
+            pt(3, 0, 50.0, 14.0102),
+            pt(4, 0, 50.0, 14.0003),
+        )
+        val segments = Segment.segmentsOf(pts)
+
+        val max = Statistics.maxSpeed(segments, ActivityType.RUNNING)
+
+        assertTrue(max < ActivityType.RUNNING.maxPlausibleSpeed, "got $max m/s")
+        // The surviving maximum is one of the genuine ~7.15 m/s hops.
+        assertEquals(Geo.haversine(50.0, 14.0000, 50.0, 14.0001), max, 1e-6)
+    }
+
+    @Test
+    fun `the plausible ceiling is the activity type's, not one global number`() {
+        // A steady ~7.15 m/s: a believable run, and far too fast for a walk.
+        val pts = listOf(
+            pt(0, 0, 50.0, 14.0000),
+            pt(1, 0, 50.0, 14.0001),
+            pt(2, 0, 50.0, 14.0002),
+        )
+        val segments = Segment.segmentsOf(pts)
+
+        assertTrue(Statistics.maxSpeed(segments, ActivityType.RUNNING) > 7.0)
+        assertEquals(0.0, Statistics.maxSpeed(segments, ActivityType.WALKING), 0.0)
+    }
+
+    @Test
+    fun `a track of nothing but implausible hops reports zero rather than a nonsense figure`() {
+        val pts = listOf(
+            pt(0, 0, 50.0, 14.0000),
+            pt(1, 0, 50.0, 14.0100),
+            pt(2, 0, 50.0, 14.0000),
+        )
+        assertEquals(0.0, Statistics.maxSpeed(Segment.segmentsOf(pts), ActivityType.RUNNING), 0.0)
+    }
+
+    @Test
+    fun `max speed never measures across a segment boundary`() {
+        // ~715 m east and three minutes later, in a new segment: a recording gap, not a sprint.
+        // Within each segment nothing moves at all, so the only non-zero speed available is the
+        // forbidden one across the boundary.
+        val pts = listOf(
+            pt(0, 0, 50.0, 14.0000),
+            pt(1, 0, 50.0, 14.0000),
+            pt(180, 1, 50.0, 14.0100),
+            pt(181, 1, 50.0, 14.0100),
+        )
+        assertEquals(0.0, Statistics.maxSpeed(Segment.segmentsOf(pts), ActivityType.CYCLING), 0.0)
+    }
+
+    @Test
+    fun `a stalled clock yields no speed rather than a division by zero`() {
+        val pts = listOf(
+            pt(0, 0, 50.0, 14.0000),
+            pt(0, 0, 50.0, 14.0001),
+        )
+        // Same timestamp: de-duplicated on read, so there is no hop left to measure at all.
+        assertEquals(0.0, Statistics.maxSpeed(Segment.segmentsOf(pts), ActivityType.RUNNING), 0.0)
+    }
+
+    @Test
+    fun `hopSpeed refuses a backwards clock`() {
+        val a = pt(10, 0, 50.0, 14.0000)
+        val b = pt(5, 0, 50.0, 14.0001)
+        assertEquals(null, Statistics.hopSpeed(a, b, ActivityType.RUNNING))
+    }
 }

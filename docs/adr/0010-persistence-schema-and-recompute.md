@@ -57,7 +57,7 @@ actually execute. The recompute path is tested the same way against an in-memory
 
 **The recording engine writes the activity row at record start and fills the stats cache at
 finalise.** `start()` inserts the `activities` row immediately (empty name; a display name is
-derived at the render edge). `finalize()` and the automatic-finalise recovery branch call
+derived at the render edge). `finish()` and the automatic-finalise recovery branch call
 `recompute` once the activity is complete. These additions are off the durability-critical
 raw-point write path, which is unchanged and field-proven.
 

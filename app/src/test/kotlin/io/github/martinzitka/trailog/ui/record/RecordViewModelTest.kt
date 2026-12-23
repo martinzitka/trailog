@@ -267,7 +267,7 @@ class RecordViewModelTest {
 
     /**
      * Enough of the engine to finish a recording: the session is mutable, `requestStop` moves it
-     * to STOPPING and `finalize` clears it, exactly as [AndroidRecordingEngine] does. That
+     * to STOPPING and `finish` clears it, exactly as [AndroidRecordingEngine] does. That
      * sequence is what the naming prompt has to survive — it is raised *after* the session is
      * already gone.
      */
@@ -284,7 +284,7 @@ class RecordViewModelTest {
             _session.value = _session.value?.copy(state = RecordingState.STOPPING)
         }
 
-        override fun finalize() {
+        override fun finish() {
             finalizeCalls++
             _session.value = null
         }

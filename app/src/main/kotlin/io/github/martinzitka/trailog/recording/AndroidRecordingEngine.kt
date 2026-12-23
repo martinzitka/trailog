@@ -17,6 +17,7 @@ import io.github.martinzitka.trailog.data.ActivityRepository
 import io.github.martinzitka.trailog.data.TrailogDatabase
 import io.github.martinzitka.trailog.data.toDomain
 import io.github.martinzitka.trailog.data.toEntity
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,9 +46,11 @@ import kotlinx.datetime.Instant
 class AndroidRecordingEngine internal constructor(
     private val appContext: Context,
     db: TrailogDatabase,
+    /** Where background database work runs. Only a test passes anything but the default. */
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : RecordingEngine {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val points = db.rawPointDao()
     private val sessions = db.recordingSessionDao()
     private val activities = db.activityDao()
@@ -71,9 +74,19 @@ class AndroidRecordingEngine internal constructor(
     private var startupRecoveryDone = false
 
     init {
-        // Mirror any persisted session into memory on process (re)start.
+        // Mirror any persisted session into memory on process (re)start, so the UI has the state
+        // before startup recovery gets to it.
+        //
+        // It takes the recovery lock and stands down once recovery has run. Unordered, this
+        // coroutine could read a STOPPING row, lose the race to recovery finalising and deleting
+        // it, and then write that stale session back over recovery's null: the app showed
+        // "Saving activity…" for a save that had already finished. Recovery loads the session from
+        // the database itself, so once it has run this has nothing to add.
         scope.launch {
-            _session.value = sessions.active()?.toDomain()
+            recoveryMutex.withLock {
+                if (startupRecoveryDone) return@withLock
+                _session.value = sessions.active()?.toDomain()
+            }
         }
     }
 
@@ -124,14 +137,14 @@ class AndroidRecordingEngine internal constructor(
         Log.i(TAG, "requestStop")
     }
 
-    override fun finalize() {
+    override fun finish() {
         val current = _session.value ?: return
         // Validates STOPPING/RECOVERING -> IDLE; throws for anything else.
         current.apply(RecordingCommand.FINALIZE)
         _session.value = null
         val activityId = current.activityId.toString()
         scope.launch { clearFinalisedSession(activityId) }
-        Log.i(TAG, "finalize: session cleared")
+        Log.i(TAG, "finish: session cleared")
         RecordingForegroundService.stop(appContext)
     }
 
@@ -139,7 +152,7 @@ class AndroidRecordingEngine internal constructor(
      * The durable half of finalising: drop the session row and fill the statistics cache from
      * the raw points now the activity is complete.
      *
-     * Separated from [finalize] so the recovery path can *await* it. Recovery that reported
+     * Separated from [finish] so the recovery path can *await* it. Recovery that reported
      * success while the delete was still in flight would leave the window it exists to close —
      * a second interruption before the row is gone puts the app straight back into the wedge.
      *

@@ -152,7 +152,7 @@ class RecordScreenTest {
             _session.value = _session.value?.copy(state = RecordingState.STOPPING)
         }
 
-        override fun finalize() {
+        override fun finish() {
             finalizeCalls++
             _session.value = null
         }
