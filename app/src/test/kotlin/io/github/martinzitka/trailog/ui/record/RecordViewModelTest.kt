@@ -5,6 +5,8 @@ import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.recording.RecordingEngine
 import io.github.martinzitka.trailog.core.recording.RecordingSession
 import io.github.martinzitka.trailog.core.recording.RecordingState
+import io.github.martinzitka.trailog.core.recording.RecoveryDecision
+import io.github.martinzitka.trailog.core.recording.RecoveryReport
 import io.github.martinzitka.trailog.ui.map.TracePoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.UUID
+import kotlin.time.Duration.Companion.hours
 
 /**
  * Unit tests for [RecordViewModel]'s state derivation — the pure [RecordViewModel.reduce] mapping
@@ -255,6 +258,22 @@ class RecordViewModelTest {
         assertTrue(saved.isEmpty())
     }
 
+    // ---- recovery report ----
+
+    @Test fun `the engine's recovery report reaches the screen and dismissing clears it`() {
+        val engine = FakeEngine()
+        val vm = viewModel(engine)
+        val report = RecoveryReport(UUID.randomUUID(), RecoveryDecision.FinalizeAutomatically, 4.hours)
+
+        assertNull(vm.recoveryReport.value)
+        engine.report.value = report
+        assertEquals(report, vm.recoveryReport.value)
+
+        vm.dismissRecoveryReport()
+        assertNull(vm.recoveryReport.value)
+        assertNull(engine.report.value)
+    }
+
     // ---- fakes ----
 
     /** A metadata write the ViewModel asked for. */
@@ -274,6 +293,11 @@ class RecordViewModelTest {
     private class FakeEngine(initial: RecordingSession? = null) : RecordingEngine {
         private val _session = MutableStateFlow(initial)
         override val session: StateFlow<RecordingSession?> = _session
+        val report = MutableStateFlow<RecoveryReport?>(null)
+        override val recoveryReport: StateFlow<RecoveryReport?> = report
+        override fun dismissRecoveryReport() {
+            report.value = null
+        }
         var finalizeCalls = 0
             private set
 

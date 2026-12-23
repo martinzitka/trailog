@@ -12,6 +12,7 @@ import io.github.martinzitka.trailog.core.recording.RecordingSession
 import io.github.martinzitka.trailog.core.recording.RecordingState
 import io.github.martinzitka.trailog.core.recording.RecoveryDecision
 import io.github.martinzitka.trailog.core.recording.RecoveryPolicy
+import io.github.martinzitka.trailog.core.recording.RecoveryReport
 import io.github.martinzitka.trailog.data.ActivityEntity
 import io.github.martinzitka.trailog.data.ActivityRepository
 import io.github.martinzitka.trailog.data.TrailogDatabase
@@ -30,6 +31,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
+import kotlin.time.Duration
 
 /**
  * The Android implementation of [RecordingEngine]. It owns the durable session and raw-point
@@ -48,6 +50,8 @@ class AndroidRecordingEngine internal constructor(
     db: TrailogDatabase,
     /** Where background database work runs. Only a test passes anything but the default. */
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Tells the user what recovery did. Tests pass a recording fake. */
+    private val notifier: RecoveryNotifier = NotificationRecoveryNotifier(appContext),
 ) : RecordingEngine {
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -58,6 +62,13 @@ class AndroidRecordingEngine internal constructor(
 
     private val _session = MutableStateFlow<RecordingSession?>(null)
     override val session: StateFlow<RecordingSession?> = _session.asStateFlow()
+
+    private val _recoveryReport = MutableStateFlow<RecoveryReport?>(null)
+    override val recoveryReport: StateFlow<RecoveryReport?> = _recoveryReport.asStateFlow()
+
+    override fun dismissRecoveryReport() {
+        _recoveryReport.value = null
+    }
 
     /**
      * True while the foreground service is alive in this process. Lets [reconcileOnAppOpen]
@@ -138,14 +149,25 @@ class AndroidRecordingEngine internal constructor(
     }
 
     override fun finish() {
-        val current = _session.value ?: return
+        val activityId = endSession() ?: return
+        scope.launch { clearFinalisedSession(activityId) }
+    }
+
+    /**
+     * The in-memory half of [finish]: validates the transition, drops the session and stops the
+     * service. Returns the finished activity's id, or null if there was no session. The caller
+     * owns the durable half, [clearFinalisedSession].
+     */
+    private fun endSession(): String? {
+        val current = _session.value ?: return null
         // Validates STOPPING/RECOVERING -> IDLE; throws for anything else.
         current.apply(RecordingCommand.FINALIZE)
+        // Finishing from RECOVERING answers the interrupted-session question.
+        if (current.state == RecordingState.RECOVERING) notifier.clear()
         _session.value = null
-        val activityId = current.activityId.toString()
-        scope.launch { clearFinalisedSession(activityId) }
         Log.i(TAG, "finish: session cleared")
         RecordingForegroundService.stop(appContext)
+        return current.activityId.toString()
     }
 
     /**
@@ -167,8 +189,41 @@ class AndroidRecordingEngine internal constructor(
 
     override fun recoverResume() {
         advance(RecordingCommand.RECOVER_RESUME) { it.startNewSegment() }
+        notifier.clear()
         Log.i(TAG, "recoverResume: new segment")
         RecordingForegroundService.start(appContext)
+    }
+
+    /**
+     * Answers the interrupted-session question from its notification: [resume] it into a new
+     * segment, or finish and save it. Returns whether anything was done.
+     *
+     * The notification can outlive the question — the user may already have answered it in the
+     * app, or started another recording since — and its action may arrive in a fresh process. So
+     * this first runs startup recovery (a no-op if it already ran), then acts only if a session is
+     * still awaiting an answer and it is the one the notification was about. A stale notification
+     * is withdrawn and does nothing else.
+     *
+     * [resume] starts the foreground service, so it must be called with the app in the
+     * foreground; the notification routes Resume through the Activity for exactly that reason.
+     * Finishing awaits the save itself rather than launching it, because its caller is a
+     * broadcast receiver whose process may be killed as soon as it returns.
+     */
+    suspend fun answerPrompt(activityId: String, resume: Boolean): Boolean {
+        runStartupRecovery(startServiceOnResume = false)
+        val awaiting = _session.value?.takeIf {
+            it.state == RecordingState.RECOVERING && it.activityId.toString() == activityId
+        }
+        if (awaiting == null) {
+            notifier.clear()
+            return false
+        }
+        if (resume) {
+            recoverResume()
+        } else {
+            endSession()?.let { clearFinalisedSession(it) }
+        }
+        return true
     }
 
     override fun record(point: RawPoint) {
@@ -274,6 +329,8 @@ class AndroidRecordingEngine internal constructor(
                 ?.let { Instant.fromEpochMilliseconds(it) }
                 ?: persisted.startTime
             val decision = RecoveryPolicy.decide(lastFix, now)
+            val gap = (now - lastFix).coerceAtLeast(Duration.ZERO)
+            val activityId = persisted.activityId.toString()
             Log.i(TAG, "recovery: gap decides $decision")
 
             // Route through the state machine: interrupted -> RECOVERING -> {RECORDING | IDLE}.
@@ -282,15 +339,20 @@ class AndroidRecordingEngine internal constructor(
                 RecoveryDecision.ResumeIntoNewSegment -> {
                     persist(recovering.apply(RecordingCommand.RECOVER_RESUME).startNewSegment())
                     if (startServiceOnResume) RecordingForegroundService.start(appContext)
+                    report(RecoveryReport(persisted.activityId, decision, gap))
+                    notifier.resumed(activityId, gap)
                 }
                 RecoveryDecision.PromptUser -> {
                     persist(recovering)
+                    notifier.awaitingAnswer(activityId, gap)
                 }
                 RecoveryDecision.FinalizeAutomatically -> {
                     _session.value = null
-                    sessions.delete(persisted.activityId.toString())
+                    sessions.delete(activityId)
                     // The activity still recorded points; fill its stats cache from them.
-                    repository.recompute(persisted.activityId.toString())
+                    repository.recompute(activityId)
+                    report(RecoveryReport(persisted.activityId, decision, gap))
+                    notifier.finalised(activityId, gap)
                 }
             }
             startupRecoveryDone = true
@@ -309,6 +371,10 @@ class AndroidRecordingEngine internal constructor(
         val next = transform(current.apply(command))
         persist(next)
         return next
+    }
+
+    private fun report(report: RecoveryReport) {
+        _recoveryReport.value = report
     }
 
     private fun persist(session: RecordingSession) {

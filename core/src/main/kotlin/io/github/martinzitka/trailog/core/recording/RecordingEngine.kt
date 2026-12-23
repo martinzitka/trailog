@@ -27,6 +27,16 @@ interface RecordingEngine {
     val session: StateFlow<RecordingSession?>
 
     /**
+     * What recovery last did on its own, until the user acknowledges it with
+     * [dismissRecoveryReport]; null when there is nothing to tell. CLAUDE.md's recovery table
+     * requires the user to be told when a recording was resumed or finalised without asking.
+     */
+    val recoveryReport: StateFlow<RecoveryReport?>
+
+    /** The user has seen [recoveryReport]; clears it. */
+    fun dismissRecoveryReport()
+
+    /**
      * Begins a fresh recording of [type]. Mints a client-side UUIDv7 activity id, persists a
      * new session in [RecordingState.RECORDING], and starts capturing fixes.
      * @throws IllegalRecordingTransition if a session is already active.
