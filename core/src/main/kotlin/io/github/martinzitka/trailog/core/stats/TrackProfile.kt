@@ -1,6 +1,7 @@
 package io.github.martinzitka.trailog.core.stats
 
 import io.github.martinzitka.trailog.core.geo.Geo
+import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.Segment
 import kotlin.math.abs
@@ -173,6 +174,10 @@ object TrackProfile {
      * consecutive **in-segment** fixes — the same hop-based definition [Statistics.maxSpeed] uses,
      * so the curve's peak and the reported maximum describe the same thing.
      *
+     * Hops too fast to be real for [type] are refused rather than drawn — see
+     * [Statistics.hopSpeed]. Without that, one GPS outlier sets the y-axis for the entire chart and
+     * squashes the ride itself into a flat line along the bottom.
+     *
      * The OS-reported per-fix speed is deliberately not used: it is absent on some fixes and
      * derived differently by different providers, which would make the chart's shape depend on
      * hardware. Each hop's speed is attributed to the fix that ends it, and the first fix of a
@@ -180,6 +185,7 @@ object TrackProfile {
      */
     fun speed(
         segments: List<Segment>,
+        type: ActivityType,
         smoothingWindow: Int = DEFAULT_SPEED_SMOOTHING_WINDOW,
         maxSamples: Int = DEFAULT_MAX_SAMPLES,
     ): ProfileSeries {
@@ -191,11 +197,12 @@ object TrackProfile {
             } else {
                 val speeds = ArrayList<Double>(points.size)
                 for ((a, b) in points.zipWithNext()) {
-                    val seconds = (b.time - a.time).toDouble(DurationUnit.SECONDS)
-                    val hop = Geo.haversine(a.latitude, a.longitude, b.latitude, b.longitude)
-                    // A non-advancing or backwards clock cannot yield a speed; carry the last
-                    // known value rather than dividing by zero or inventing a spike.
-                    speeds.add(if (seconds > 0) hop / seconds else speeds.lastOrNull() ?: 0.0)
+                    // A hop with a stalled clock, or one too fast to be real, cannot yield a
+                    // speed; carry the last known value rather than dividing by zero or drawing a
+                    // spike. A single GPS outlier would otherwise set the y-axis for the whole
+                    // chart and flatten the actual ride into a line along the bottom.
+                    val speed = Statistics.hopSpeed(a, b, type)
+                    speeds.add(speed ?: speeds.lastOrNull() ?: 0.0)
                 }
                 // The opening fix has no hop of its own; it takes the first one's speed.
                 speeds.add(0, speeds.first())

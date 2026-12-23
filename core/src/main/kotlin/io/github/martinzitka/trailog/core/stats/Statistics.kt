@@ -34,7 +34,7 @@ object Statistics {
             elapsedTime = elapsedTime(segments),
             movingTime = moving,
             averageSpeed = if (movingSeconds > 0) distance / movingSeconds else 0.0,
-            maxSpeed = maxSpeed(segments),
+            maxSpeed = maxSpeed(segments, type),
             elevationGain = elevation.gain,
             elevationLoss = elevation.loss,
             segmentCount = segments.size,
@@ -192,14 +192,45 @@ object Statistics {
         var loss: Double = 0.0
     }
 
-    /** Fastest instantaneous speed (m/s) between two consecutive in-segment fixes. */
-    fun maxSpeed(segments: List<Segment>): Double {
+    /**
+     * The speed (m/s) implied by one hop between consecutive fixes, or null when the hop cannot
+     * describe a real speed.
+     *
+     * Null means one of two things, and both must be refused rather than guessed at:
+     *
+     * - **The clock did not advance.** Duplicate or backwards timestamps divide by zero or less.
+     * - **The result is not physically possible for [type].** A GPS fix occasionally lands
+     *   hundreds of metres from the truth and snaps back on the next one. Over a one-second hop
+     *   that reads as hundreds of metres per second — this history contains a bicycle credited with
+     *   1,138 m/s, which is Mach 3.3 — and a single such hop is enough to make a displayed maximum
+     *   nonsense. It barely touches *distance*, where one bad hop is lost among thousands of good
+     *   ones, which is why this rejection belongs here and not in the distance sum.
+     *
+     * The ceiling is [ActivityType.maxPlausibleSpeed], the same number [SpeedFilter] uses, so a
+     * speed the filter would call a spike is never reported as a speed. Rejecting rather than
+     * clamping is deliberate: clamping would invent a plausible-looking maximum that nothing
+     * actually recorded, and the next-fastest real hop is a truer answer than a fabricated one.
+     *
+     * Note this makes the result *conservative*, never inflated: a genuine hop just over the
+     * ceiling is dropped too. Under-reporting a maximum is the honest failure direction, and the
+     * ceilings are set with real descents in mind.
+     */
+    fun hopSpeed(a: RawPoint, b: RawPoint, type: ActivityType): Double? {
+        val seconds = (b.time - a.time).toDouble(DurationUnit.SECONDS)
+        if (seconds <= 0) return null
+        val speed = hop(a, b) / seconds
+        return if (speed > type.maxPlausibleSpeed) null else speed
+    }
+
+    /**
+     * Fastest instantaneous speed (m/s) between two consecutive in-segment fixes, ignoring hops
+     * that cannot be real — see [hopSpeed]. Zero when the track holds no usable hop at all.
+     */
+    fun maxSpeed(segments: List<Segment>, type: ActivityType): Double {
         var max = 0.0
         for (seg in segments) {
             for ((a, b) in seg.points.zipWithNext()) {
-                val seconds = (b.time - a.time).toDouble(DurationUnit.SECONDS)
-                if (seconds <= 0) continue
-                val speed = hop(a, b) / seconds
+                val speed = hopSpeed(a, b, type) ?: continue
                 if (speed > max) max = speed
             }
         }

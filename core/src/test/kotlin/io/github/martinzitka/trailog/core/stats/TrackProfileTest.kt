@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.core.stats
 
+import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.Segment
 import kotlinx.datetime.Instant
@@ -169,8 +170,8 @@ class TrackProfileTest {
     @Test
     fun `an activity with no points profiles as empty rather than throwing`() {
         assertTrue(TrackProfile.elevation(emptyList()).isEmpty)
-        assertTrue(TrackProfile.speed(emptyList()).isEmpty)
-        assertEquals(0.0, TrackProfile.speed(emptyList()).maxDistance)
+        assertTrue(TrackProfile.speed(emptyList(), ActivityType.CYCLING).isEmpty)
+        assertEquals(0.0, TrackProfile.speed(emptyList(), ActivityType.CYCLING).maxDistance)
     }
 
     // ---- speed profile ---------------------------------------------------------------------
@@ -181,8 +182,8 @@ class TrackProfileTest {
         val segments = Segment.segmentsOf(line(30))
 
         // No smoothing, so each sample is exactly its hop's speed.
-        val profile = TrackProfile.speed(segments, smoothingWindow = 1)
-        val expected = Statistics.maxSpeed(segments)
+        val profile = TrackProfile.speed(segments, ActivityType.CYCLING, smoothingWindow = 1)
+        val expected = Statistics.maxSpeed(segments, ActivityType.CYCLING)
 
         assertNotNull(profile.maxValue)
         assertEquals(expected, profile.maxValue!!, 1e-6)
@@ -190,10 +191,27 @@ class TrackProfileTest {
     }
 
     @Test
+    fun `one GPS outlier does not set the y-axis for the whole speed chart`() {
+        // A steady ~7.2 m/s line with a single fix that teleports ~715 m and snaps back. Drawn
+        // literally that reads as ~715 m/s, and every real sample would be squashed into a flat
+        // line along the bottom of the chart.
+        val points = line(20).toMutableList()
+        points[10] = pt(sec = 10, seg = 0, lat = 50.0, lon = 14.0 + 0.01)
+        val segments = Segment.segmentsOf(points)
+
+        val profile = TrackProfile.speed(segments, ActivityType.CYCLING, smoothingWindow = 1)
+
+        val peak = profile.maxValue!!
+        assertTrue(peak <= ActivityType.CYCLING.maxPlausibleSpeed, "chart peaked at $peak m/s")
+        // And it still agrees with the reported statistic, which is the contract these two have.
+        assertEquals(Statistics.maxSpeed(segments, ActivityType.CYCLING), peak, 1e-6)
+    }
+
+    @Test
     fun `the first fix of a segment gets a speed so the polyline starts at its start`() {
         val segments = Segment.segmentsOf(line(5))
 
-        val profile = TrackProfile.speed(segments, smoothingWindow = 1)
+        val profile = TrackProfile.speed(segments, ActivityType.CYCLING, smoothingWindow = 1)
         val samples = profile.segments.single()
 
         assertEquals(5, samples.size, "every fix gets a sample, including the opening one")
@@ -212,7 +230,7 @@ class TrackProfileTest {
             pt(2, 0, 50.0, 14.0003),
         )
 
-        val profile = TrackProfile.speed(Segment.segmentsOf(points), smoothingWindow = 1)
+        val profile = TrackProfile.speed(Segment.segmentsOf(points), ActivityType.CYCLING, smoothingWindow = 1)
 
         assertNotNull(profile.maxValue)
         assertTrue(
@@ -223,14 +241,19 @@ class TrackProfileTest {
 
     @Test
     fun `speed smoothing flattens a single-fix wobble`() {
-        // A steady line with one fix displaced far east and back — classic GPS noise.
+        // A steady line with one fix displaced east and back — classic GPS noise.
+        //
+        // The displacement is deliberately kept *under* the type's plausible ceiling (~21 m/s
+        // against cycling's 25). A wilder wobble is now refused outright by Statistics.hopSpeed
+        // and never reaches the smoother, which is a different mechanism covered by its own test
+        // above. This one has to stay in the range where smoothing is what does the work.
         val points = line(40).mapIndexed { i, p ->
-            if (i == 20) p.copy(longitude = p.longitude + 0.0005) else p
+            if (i == 20) p.copy(longitude = p.longitude + 0.0002) else p
         }
         val segments = Segment.segmentsOf(points)
 
-        val unsmoothed = TrackProfile.speed(segments, smoothingWindow = 1).maxValue!!
-        val smoothed = TrackProfile.speed(segments, smoothingWindow = 15).maxValue!!
+        val unsmoothed = TrackProfile.speed(segments, ActivityType.CYCLING, smoothingWindow = 1).maxValue!!
+        val smoothed = TrackProfile.speed(segments, ActivityType.CYCLING, smoothingWindow = 15).maxValue!!
 
         assertTrue(
             smoothed < unsmoothed / 2,
@@ -241,7 +264,7 @@ class TrackProfileTest {
     @Test
     fun `a zero smoothing window is rejected rather than silently ignored`() {
         assertFailsWith<IllegalArgumentException> {
-            TrackProfile.speed(Segment.segmentsOf(line(5)), smoothingWindow = 0)
+            TrackProfile.speed(Segment.segmentsOf(line(5)), ActivityType.CYCLING, smoothingWindow = 0)
         }
     }
 
@@ -331,8 +354,8 @@ class TrackProfileTest {
         val points = alternatingPaceRide(3_000)
         val segments = Segment.segmentsOf(points)
 
-        val raw = TrackProfile.speed(segments, smoothingWindow = 1, maxSamples = 4_000)
-        val reduced = TrackProfile.speed(segments, smoothingWindow = 1, maxSamples = 100)
+        val raw = TrackProfile.speed(segments, ActivityType.CYCLING, smoothingWindow = 1, maxSamples = 4_000)
+        val reduced = TrackProfile.speed(segments, ActivityType.CYCLING, smoothingWindow = 1, maxSamples = 100)
 
         val rawSpread = raw.maxValue!! - raw.minValue!!
         val reducedSpread = reduced.maxValue!! - reduced.minValue!!
@@ -370,7 +393,7 @@ class TrackProfileTest {
         val points = alternatingPaceRide(3_000)
         val segments = Segment.segmentsOf(points)
 
-        val profile = TrackProfile.speed(segments, maxSamples = 200)
+        val profile = TrackProfile.speed(segments, ActivityType.CYCLING, maxSamples = 200)
         val samples = profile.segments.single()
 
         assertEquals(0.0, samples.first().distance, 1e-9)

@@ -1,6 +1,7 @@
 package io.github.martinzitka.trailog.core.stats
 
 import io.github.martinzitka.trailog.core.filter.Filters
+import io.github.martinzitka.trailog.core.geo.Geo
 import io.github.martinzitka.trailog.core.gpx.Gpx
 import io.github.martinzitka.trailog.core.model.ActivityType
 import kotlin.test.Test
@@ -91,6 +92,36 @@ class RealFixtureTest {
         assertTrue(e.gain in 430.0..560.0, "gain ${e.gain} outside the reference band")
         assertTrue(e.loss in 430.0..560.0, "loss ${e.loss} outside the reference band")
         assertTrue(kotlin.math.abs(e.gain - e.loss) < 30.0, "loop should be roughly symmetric")
+    }
+
+    @Test
+    fun `refusing impossible hops leaves a clean ride's max speed untouched`() {
+        // The guard added to Statistics.hopSpeed exists for tracks carrying GPS outliers — in the
+        // imported history it changed 427 of 1,138 tracks, the worst from 1,138 m/s to 25 m/s.
+        // On clean data it must change *nothing*, and that is what this asserts: the guarded and
+        // unguarded maxima are identical here. CLAUDE.md requires a statistics change to be
+        // reported as a before/after delta over the fixtures; on these two the delta is zero.
+        for (fixture in listOf("ride_reference.gpx", "sportstracker_reference.gpx")) {
+            val segments = Gpx.read(load(fixture)).single().segments()
+
+            val guarded = Statistics.maxSpeed(segments, ActivityType.CYCLING)
+            val unguarded = segments.maxOf { segment ->
+                segment.points.zipWithNext().maxOf { (a, b) ->
+                    val seconds = (b.time - a.time).toDouble(DurationUnit.SECONDS)
+                    if (seconds <= 0) {
+                        0.0
+                    } else {
+                        Geo.haversine(a.latitude, a.longitude, b.latitude, b.longitude) / seconds
+                    }
+                }
+            }
+
+            assertEquals(unguarded, guarded, 1e-9, "$fixture: the guard must be a no-op here")
+            assertTrue(
+                guarded <= ActivityType.CYCLING.maxPlausibleSpeed,
+                "$fixture: max speed $guarded m/s is not a bicycle",
+            )
+        }
     }
 
     @Test
