@@ -41,7 +41,7 @@ class RealFixtureTest {
     @Test
     fun `real M0 ride distance is within 1 percent of both published references`() {
         val segments = Gpx.read(load("ride_reference.gpx")).single().segments()
-        val distanceKm = Statistics.distance(segments) / 1000.0
+        val distanceKm = Statistics.distance(segments, ActivityType.CYCLING) / 1000.0
         assertTrue(within(distanceKm, 38.03, 0.01), "distance $distanceKm km vs Sports Tracker 38.03")
         assertTrue(within(distanceKm, 38.3, 0.01), "distance $distanceKm km vs mapy.cz 38.3")
     }
@@ -67,7 +67,7 @@ class RealFixtureTest {
         val filteredKept = filtered.sumOf { it.points.size }
         assertTrue(filteredKept >= rawKept * 0.999, "filter dropped too many: $rawKept -> $filteredKept")
         assertTrue(
-            within(Statistics.distance(filtered), Statistics.distance(raw), 0.005),
+            within(Statistics.distance(filtered, ActivityType.CYCLING), Statistics.distance(raw, ActivityType.CYCLING), 0.005),
             "filtered distance drifted from raw by more than 0.5%",
         )
     }
@@ -79,7 +79,7 @@ class RealFixtureTest {
         val raw = Gpx.read(load("ride_reference.gpx")).single().segments()
         val smoothed = Filters.smoothed(ActivityType.CYCLING, window = 5).apply(raw)
         assertTrue(
-            within(Statistics.distance(smoothed), Statistics.distance(raw), 0.01),
+            within(Statistics.distance(smoothed, ActivityType.CYCLING), Statistics.distance(raw, ActivityType.CYCLING), 0.01),
             "smoothing moved clean-ride distance by more than 1%",
         )
     }
@@ -135,7 +135,7 @@ class RealFixtureTest {
         val track = Gpx.read(load("sportstracker_reference.gpx")).single()
         val segments = track.segments()
         assertTrue(track.points.size > 3000, "expected a dense ST track, got ${track.points.size}")
-        val distanceKm = Statistics.distance(segments) / 1000.0
+        val distanceKm = Statistics.distance(segments, ActivityType.CYCLING) / 1000.0
         assertTrue(within(distanceKm, 38.03, 0.01), "distance $distanceKm km vs Sports Tracker 38.03")
     }
 

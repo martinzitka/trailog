@@ -399,6 +399,19 @@ track-less activities, exactly like the manual swims: honestly summary-only beat
 >   where statistics are computed, with before/after deltas over the fixtures and the history.
 >   Moving time is also off — typically a few percent high, only 14/23 within 2% — and needs its
 >   own look; Sports Tracker's definition of "moving" evidently differs from ours.
+>
+> **Status 2026-12-23 (later) — distance is fixed for bikes and runs, not for walks.**
+> - Over the whole history (1,406 workouts) only 1,040 were within 1% on distance. A pause rule
+>   now gives no distance to a hop longer than 20 s whose straight line is slower than the moving
+>   threshold, instead of breaking the segment, which would have moved elevation gain for no
+>   physical reason (ADR 0026). Within 1%: running 334/340, cycling 176/183, MTB 577/632. No bike
+>   or run that met the tolerance before has stopped meeting it.
+> - **Walks (83/203) and hikes (11/48) still miss it.** The residue is not pauses; most likely
+>   GPS jitter accumulating at walking pace. A separate investigation, as is moving time (still a
+>   few percent high).
+> - Stored statistics now carry the algorithm version that computed them, and the app rebuilds
+>   older ones on startup, so this and every later improvement reaches activities already
+>   recorded.
 
 Durable. A JVM CLI that uses `:core` for parsing, so there is exactly one GPX parser in the
 project.

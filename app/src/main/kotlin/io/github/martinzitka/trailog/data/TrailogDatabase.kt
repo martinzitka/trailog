@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ActivityStatsEntity::class,
         SensorSampleEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class TrailogDatabase : RoomDatabase() {
@@ -108,6 +108,20 @@ abstract class TrailogDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Migration 3 → 4: record which version of the statistics algorithms computed each cached
+         * row. Every existing row was computed before the column existed, by version 1, so that is
+         * its default; the startup backfill then sees them as stale and rebuilds them from raw
+         * points. Nothing else is touched — the cache is the only thing that changes meaning.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `activity_stats` ADD COLUMN `algorithmVersion` INTEGER NOT NULL DEFAULT 1",
+                )
+            }
+        }
+
         fun get(context: Context): TrailogDatabase =
             instance ?: synchronized(this) {
                 instance ?: build(context.applicationContext).also { instance = it }
@@ -115,7 +129,7 @@ abstract class TrailogDatabase : RoomDatabase() {
 
         private fun build(context: Context): TrailogDatabase =
             Room.databaseBuilder(context, TrailogDatabase::class.java, "trailog.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         // Durability beats throughput at 1 Hz (CLAUDE.md).

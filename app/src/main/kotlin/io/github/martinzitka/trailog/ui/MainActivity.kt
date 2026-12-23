@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Only on a genuine cold start, not on every configuration change.
         if (savedInstanceState == null) {
-            backfillMissingStats()
+            backfillStaleStats()
             // Not on a configuration change: the intent that started us is already handled.
             handleRecoveryAction(intent)
         }
@@ -65,19 +65,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Fill in statistics for activities that have none — the recordings the 1 → 2 migration
-     * created from raw points, which no [ActivityRepository.recompute] call has ever covered
-     * because that only runs when an activity is finalised. Until this runs, History shows their
-     * figures as pending.
+     * Bring every activity's cached statistics up to the current algorithm: fill in the ones that
+     * have none (the recordings the 1 → 2 migration created from raw points) and rebuild the ones
+     * an older version of [io.github.martinzitka.trailog.core.stats.Statistics] computed. This is
+     * how an improvement to the statistics reaches rides already recorded.
      *
      * Off the main thread (the statistics pass is real CPU work over every raw point) and
-     * fire-and-forget: the cache is derived data, so a run cut short by the activity going away
-     * costs nothing but a retry next launch. Nothing is logged — no counts, no ids, no
-     * coordinates.
+     * fire-and-forget: each activity is rebuilt and stamped on its own, so a run cut short by the
+     * Activity going away resumes where it stopped on the next launch. Nothing is logged — no
+     * counts, no ids, no coordinates.
      */
-    private fun backfillMissingStats() {
+    private fun backfillStaleStats() {
         lifecycleScope.launch(Dispatchers.IO) {
-            repository.recomputeMissing()
+            repository.recomputeStale()
         }
     }
 }

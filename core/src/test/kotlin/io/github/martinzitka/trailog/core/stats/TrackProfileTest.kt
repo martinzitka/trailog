@@ -76,7 +76,7 @@ class TrackProfileTest {
         val points = line(10, segment = 0, altitudeAt = { 300.0 + it }) +
             line(10, segment = 1, startSecond = 600, startLon = 14.05, altitudeAt = { 400.0 + it })
 
-        val profile = TrackProfile.elevation(Segment.segmentsOf(points))
+        val profile = TrackProfile.elevation(Segment.segmentsOf(points), ActivityType.CYCLING)
 
         assertEquals(2, profile.segments.size, "two segments must stay two polylines")
         assertTrue(profile.segments.all { it.isNotEmpty() })
@@ -89,7 +89,7 @@ class TrackProfileTest {
             line(10, segment = 1, startSecond = 600, startLon = 14.05, altitudeAt = { 300.0 })
         val segments = Segment.segmentsOf(points)
 
-        val profile = TrackProfile.elevation(segments)
+        val profile = TrackProfile.elevation(segments, ActivityType.CYCLING)
         val endOfFirst = profile.segments[0].last().distance
         val startOfSecond = profile.segments[1].first().distance
 
@@ -100,7 +100,7 @@ class TrackProfileTest {
             "the gap covered no distance, so the axis must not advance over it",
         )
         // And the axis as a whole agrees with the distance statistic, which excludes the jump.
-        assertEquals(Statistics.distance(segments), profile.maxDistance, 1e-6)
+        assertEquals(Statistics.distance(segments, ActivityType.CYCLING), profile.maxDistance, 1e-6)
     }
 
     @Test
@@ -109,7 +109,7 @@ class TrackProfileTest {
         val points = line(10, segment = 0, altitudeAt = { 300.0 }) +
             line(10, segment = 1, startSecond = 600, startLon = 14.05, altitudeAt = { 800.0 })
 
-        val profile = TrackProfile.elevation(Segment.segmentsOf(points))
+        val profile = TrackProfile.elevation(Segment.segmentsOf(points), ActivityType.CYCLING)
 
         val first = profile.segments[0]
         val second = profile.segments[1]
@@ -129,7 +129,7 @@ class TrackProfileTest {
         val points = line(altitudes.size, altitudeAt = { altitudes[it] })
         val params = ElevationParams(smoothingWindow = 5, threshold = 6.0)
 
-        val profile = TrackProfile.elevation(Segment.segmentsOf(points), params)
+        val profile = TrackProfile.elevation(Segment.segmentsOf(points), ActivityType.CYCLING, params)
         val expected = Elevation.movingAverage(altitudes, params.smoothingWindow)
 
         assertEquals(expected.size, profile.segments.single().size)
@@ -144,11 +144,11 @@ class TrackProfileTest {
         val points = line(12) { if (it % 3 == 0) 300.0 + it else null }
         val segments = Segment.segmentsOf(points)
 
-        val profile = TrackProfile.elevation(segments, ElevationParams(smoothingWindow = 1))
+        val profile = TrackProfile.elevation(segments, ActivityType.CYCLING, ElevationParams(smoothingWindow = 1))
 
         assertEquals(4, profile.segments.single().size)
         val lastAltitudeIndex = 9 // the last index where i % 3 == 0
-        val fullDistance = Statistics.distance(segments)
+        val fullDistance = Statistics.distance(segments, ActivityType.CYCLING)
         assertTrue(
             profile.maxDistance < fullDistance,
             "the last altitude-bearing fix is not the last fix, so the series ends short",
@@ -160,7 +160,7 @@ class TrackProfileTest {
     fun `a segment with fewer than two altitudes is dropped rather than plotted as a dot`() {
         val points = line(6) { if (it == 0) 300.0 else null }
 
-        val profile = TrackProfile.elevation(Segment.segmentsOf(points))
+        val profile = TrackProfile.elevation(Segment.segmentsOf(points), ActivityType.CYCLING)
 
         assertTrue(profile.isEmpty)
         assertEquals(0, profile.sampleCount)
@@ -169,7 +169,7 @@ class TrackProfileTest {
 
     @Test
     fun `an activity with no points profiles as empty rather than throwing`() {
-        assertTrue(TrackProfile.elevation(emptyList()).isEmpty)
+        assertTrue(TrackProfile.elevation(emptyList(), ActivityType.CYCLING).isEmpty)
         assertTrue(TrackProfile.speed(emptyList(), ActivityType.CYCLING).isEmpty)
         assertEquals(0.0, TrackProfile.speed(emptyList(), ActivityType.CYCLING).maxDistance)
     }
@@ -275,7 +275,7 @@ class TrackProfileTest {
         // 14,400 fixes — 4 hours at 1 Hz, the size CLAUDE.md calls out.
         val points = line(14_400, altitudeAt = { 300.0 + it % 50 })
 
-        val profile = TrackProfile.elevation(Segment.segmentsOf(points), maxSamples = 800)
+        val profile = TrackProfile.elevation(Segment.segmentsOf(points), ActivityType.CYCLING, maxSamples = 800)
 
         assertTrue(
             profile.sampleCount <= 800,
@@ -291,7 +291,7 @@ class TrackProfileTest {
         val points = line(3_000) { if (it == summitIndex) 900.0 else 300.0 }
 
         val profile = TrackProfile.elevation(
-            Segment.segmentsOf(points),
+            Segment.segmentsOf(points), ActivityType.CYCLING,
             // No smoothing, so the summit stays a single-sample spike — the hardest case.
             params = ElevationParams(smoothingWindow = 1),
             maxSamples = 200,
@@ -306,18 +306,18 @@ class TrackProfileTest {
         val points = line(5_000, altitudeAt = { 300.0 + it % 30 })
         val segments = Segment.segmentsOf(points)
 
-        val profile = TrackProfile.elevation(segments, maxSamples = 300)
+        val profile = TrackProfile.elevation(segments, ActivityType.CYCLING, maxSamples = 300)
         val samples = profile.segments.single()
 
         assertEquals(0.0, samples.first().distance, 1e-9)
-        assertEquals(Statistics.distance(segments), samples.last().distance, 1e-6)
+        assertEquals(Statistics.distance(segments, ActivityType.CYCLING), samples.last().distance, 1e-6)
     }
 
     @Test
     fun `downsampled distances stay strictly increasing so the path never folds back`() {
         val points = line(6_000, altitudeAt = { 300.0 + (it % 100) })
 
-        val profile = TrackProfile.elevation(Segment.segmentsOf(points), maxSamples = 400)
+        val profile = TrackProfile.elevation(Segment.segmentsOf(points), ActivityType.CYCLING, maxSamples = 400)
 
         for (segment in profile.segments) {
             segment.zipWithNext { a, b ->
@@ -336,7 +336,7 @@ class TrackProfileTest {
         val points = line(5_000, segment = 0, altitudeAt = { 300.0 }) +
             line(4, segment = 1, startSecond = 9_000, startLon = 14.9, altitudeAt = { 400.0 })
 
-        val profile = TrackProfile.elevation(Segment.segmentsOf(points), maxSamples = 100)
+        val profile = TrackProfile.elevation(Segment.segmentsOf(points), ActivityType.CYCLING, maxSamples = 100)
 
         assertEquals(2, profile.segments.size)
         assertTrue(
@@ -379,7 +379,7 @@ class TrackProfileTest {
         val points = line(3_000, altitudeAt = altitudes)
 
         val profile = TrackProfile.elevation(
-            Segment.segmentsOf(points),
+            Segment.segmentsOf(points), ActivityType.CYCLING,
             params = ElevationParams(smoothingWindow = 1),
             maxSamples = 100,
         )
@@ -397,7 +397,7 @@ class TrackProfileTest {
         val samples = profile.segments.single()
 
         assertEquals(0.0, samples.first().distance, 1e-9)
-        assertEquals(Statistics.distance(segments), samples.last().distance, 1e-6)
+        assertEquals(Statistics.distance(segments, ActivityType.CYCLING), samples.last().distance, 1e-6)
         samples.zipWithNext { a, b ->
             assertTrue(b.distance > a.distance, "distances must stay strictly increasing")
         }
@@ -408,7 +408,7 @@ class TrackProfileTest {
         val points = line(50, altitudeAt = { 300.0 + it })
 
         val profile = TrackProfile.elevation(
-            Segment.segmentsOf(points),
+            Segment.segmentsOf(points), ActivityType.CYCLING,
             params = ElevationParams(smoothingWindow = 1),
             maxSamples = 800,
         )
@@ -419,7 +419,7 @@ class TrackProfileTest {
     @Test
     fun `an unusable sample budget is rejected`() {
         assertFailsWith<IllegalArgumentException> {
-            TrackProfile.elevation(Segment.segmentsOf(line(10) { 300.0 }), maxSamples = 1)
+            TrackProfile.elevation(Segment.segmentsOf(line(10) { 300.0 }), ActivityType.CYCLING, maxSamples = 1)
         }
     }
 
@@ -429,7 +429,7 @@ class TrackProfileTest {
     fun `valueAt reads the plotted value nearest a distance`() {
         val points = line(200, altitudeAt = { 300.0 + it })
         val profile = TrackProfile.elevation(
-            Segment.segmentsOf(points),
+            Segment.segmentsOf(points), ActivityType.CYCLING,
             params = ElevationParams(smoothingWindow = 1),
         )
 
@@ -445,7 +445,7 @@ class TrackProfileTest {
     @Test
     fun `valueAt clamps to the ends rather than returning nothing`() {
         val profile = TrackProfile.elevation(
-            Segment.segmentsOf(line(50, altitudeAt = { 300.0 + it })),
+            Segment.segmentsOf(line(50, altitudeAt = { 300.0 + it })), ActivityType.CYCLING,
             params = ElevationParams(smoothingWindow = 1),
         )
 

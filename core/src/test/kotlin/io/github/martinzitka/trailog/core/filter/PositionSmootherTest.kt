@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.core.filter
 
+import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.Segment
 import io.github.martinzitka.trailog.core.stats.Statistics
@@ -29,10 +30,10 @@ class PositionSmootherTest {
         val jittered = clean.mapIndexed { i, p ->
             if (i % 2 == 1) p.copy(latitude = 50.0 + 0.0001) else p
         }
-        val trueLen = Statistics.distance(Segment.segmentsOf(clean))
-        val rawLen = Statistics.distance(Segment.segmentsOf(jittered))
+        val trueLen = Statistics.distance(Segment.segmentsOf(clean), ActivityType.CYCLING)
+        val rawLen = Statistics.distance(Segment.segmentsOf(jittered), ActivityType.CYCLING)
         val smoothLen = Statistics.distance(
-            PositionSmoother(window = 5).apply(Segment.segmentsOf(jittered)),
+            PositionSmoother(window = 5).apply(Segment.segmentsOf(jittered)), ActivityType.CYCLING,
         )
         assertTrue(rawLen > trueLen, "sanity: jitter inflates raw distance ($rawLen vs $trueLen)")
         assertTrue(smoothLen < rawLen, "smoothing should reduce inflation ($smoothLen vs $rawLen)")

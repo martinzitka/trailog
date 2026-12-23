@@ -1,8 +1,10 @@
 package io.github.martinzitka.trailog.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
+import io.github.martinzitka.trailog.core.stats.Statistics
 
 /**
  * The cached derived statistics of an activity — a recomputable view over its raw points, never
@@ -19,8 +21,10 @@ import androidx.room.PrimaryKey
  * are stored as epoch-style millis (Long) and rebuilt into `Duration` by the mapper; distances
  * and speeds are SI (metres, metres per second) with no unit suffixes.
  *
- * @property computedAt epoch millis this cache row was last recomputed — lets staleness be
- *   detected after an algorithm change.
+ * @property computedAt epoch millis this cache row was last recomputed.
+ * @property algorithmVersion the [io.github.martinzitka.trailog.core.stats.Statistics.ALGORITHM_VERSION]
+ *   that computed this row. A row from an older version is stale and is rebuilt from raw points;
+ *   rows that predate the column were all computed by version 1.
  */
 @Entity(
     tableName = "activity_stats",
@@ -45,4 +49,5 @@ data class ActivityStatsEntity(
     val segmentCount: Int,
     val pointCount: Int,
     val computedAt: Long,
+    @ColumnInfo(defaultValue = "1") val algorithmVersion: Int = Statistics.ALGORITHM_VERSION,
 )

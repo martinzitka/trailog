@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.core.stats
 
+import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.geo.Geo
 import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.Segment
@@ -38,7 +39,7 @@ class TrackIndexTest {
 
     @Test
     fun `an empty track answers nothing rather than throwing`() {
-        val index = TrackIndex.of(emptyList())
+        val index = TrackIndex.of(emptyList(), ActivityType.CYCLING)
 
         assertTrue(index.isEmpty)
         assertEquals(0.0, index.totalDistance)
@@ -51,8 +52,8 @@ class TrackIndexTest {
         val segments = Segment.segmentsOf(line(100))
 
         assertEquals(
-            Statistics.distance(segments),
-            TrackIndex.of(segments).totalDistance,
+            Statistics.distance(segments, ActivityType.CYCLING),
+            TrackIndex.of(segments, ActivityType.CYCLING).totalDistance,
             1e-6,
             "the index and the summary figure must measure the same ride",
         )
@@ -62,7 +63,7 @@ class TrackIndexTest {
     fun `every fix is indexed, across every segment`() {
         val points = line(10) + line(10, segment = 1, startSecond = 600, startLon = 14.05)
 
-        assertEquals(20, TrackIndex.of(Segment.segmentsOf(points)).size)
+        assertEquals(20, TrackIndex.of(Segment.segmentsOf(points), ActivityType.CYCLING).size)
     }
 
     // ---- lookup by distance ----------------------------------------------------------------
@@ -70,7 +71,7 @@ class TrackIndexTest {
     @Test
     fun `a distance resolves to the fix nearest it`() {
         val segments = Segment.segmentsOf(line(100, altitudeAt = { 300.0 + it }))
-        val index = TrackIndex.of(segments)
+        val index = TrackIndex.of(segments, ActivityType.CYCLING)
 
         // ~7.15 m per hop at this latitude, so ~50 m in is the seventh fix.
         val position = assertNotNull(index.atDistance(50.0))
@@ -85,7 +86,7 @@ class TrackIndexTest {
 
     @Test
     fun `a distance beyond the ride clamps to its ends`() {
-        val index = TrackIndex.of(Segment.segmentsOf(line(50)))
+        val index = TrackIndex.of(Segment.segmentsOf(line(50)), ActivityType.CYCLING)
 
         val start = assertNotNull(index.atDistance(-100.0))
         val end = assertNotNull(index.atDistance(index.totalDistance * 10))
@@ -97,7 +98,7 @@ class TrackIndexTest {
     @Test
     fun `elapsed time is measured from the first fix, by fix timestamps`() {
         // The ride starts at an arbitrary wall-clock instant; elapsed is relative to it.
-        val index = TrackIndex.of(Segment.segmentsOf(line(30, startSecond = 1_700_000_000)))
+        val index = TrackIndex.of(Segment.segmentsOf(line(30, startSecond = 1_700_000_000)), ActivityType.CYCLING)
 
         assertEquals(0L, index.atDistance(0.0)!!.elapsedSeconds)
         assertEquals(29L, index.atDistance(index.totalDistance)!!.elapsedSeconds)
@@ -110,10 +111,10 @@ class TrackIndexTest {
         // Segment 1 restarts ~3.5 km east, ten minutes later. That jump is not distance.
         val points = line(10) + line(10, segment = 1, startSecond = 600, startLon = 14.05)
         val segments = Segment.segmentsOf(points)
-        val index = TrackIndex.of(segments)
+        val index = TrackIndex.of(segments, ActivityType.CYCLING)
 
         assertEquals(
-            Statistics.distance(segments),
+            Statistics.distance(segments, ActivityType.CYCLING),
             index.totalDistance,
             1e-6,
             "the gap covered no ground and must not lengthen the axis",
@@ -125,7 +126,7 @@ class TrackIndexTest {
         // Nothing was recorded for ten minutes, but ten minutes passed. Distance and time part
         // company here, and the cursor must report both honestly.
         val points = line(10) + line(10, segment = 1, startSecond = 600, startLon = 14.05)
-        val index = TrackIndex.of(Segment.segmentsOf(points))
+        val index = TrackIndex.of(Segment.segmentsOf(points), ActivityType.CYCLING)
 
         val last = assertNotNull(index.atDistance(index.totalDistance))
         assertEquals(1, last.segmentIndex)
@@ -135,10 +136,10 @@ class TrackIndexTest {
     @Test
     fun `a distance shared by both sides of a gap resolves to the earlier segment`() {
         val points = line(10) + line(10, segment = 1, startSecond = 600, startLon = 14.05)
-        val index = TrackIndex.of(Segment.segmentsOf(points))
+        val index = TrackIndex.of(Segment.segmentsOf(points), ActivityType.CYCLING)
 
         // The end of segment 0 and the start of segment 1 sit at the same distance.
-        val endOfFirst = Statistics.distance(Segment.segmentsOf(line(10)))
+        val endOfFirst = Statistics.distance(Segment.segmentsOf(line(10)), ActivityType.CYCLING)
 
         val position = assertNotNull(index.atDistance(endOfFirst))
         assertEquals(
@@ -153,7 +154,7 @@ class TrackIndexTest {
     @Test
     fun `a coordinate resolves to the nearest fix`() {
         val segments = Segment.segmentsOf(line(100))
-        val index = TrackIndex.of(segments)
+        val index = TrackIndex.of(segments, ActivityType.CYCLING)
 
         // 20 m north of the fortieth fix: off the line, but nearest to that one.
         val target = segments[0].points[40]
@@ -171,7 +172,7 @@ class TrackIndexTest {
         val back = line(50, segment = 0, startSecond = 100, startLat = 50.0001)
             .reversed()
             .mapIndexed { i, point -> point.copy(time = Instant.fromEpochSeconds(100L + i)) }
-        val index = TrackIndex.of(Segment.segmentsOf(out + back))
+        val index = TrackIndex.of(Segment.segmentsOf(out + back), ActivityType.CYCLING)
 
         val position = assertNotNull(index.nearestTo(50.00002, 14.0025))
 
@@ -184,7 +185,7 @@ class TrackIndexTest {
     @Test
     fun `the reported position is a real recorded fix, never an interpolation`() {
         val segments = Segment.segmentsOf(line(60, altitudeAt = { 300.0 + it }))
-        val index = TrackIndex.of(segments)
+        val index = TrackIndex.of(segments, ActivityType.CYCLING)
         val recorded = segments.flatMap { it.points }
 
         val position = assertNotNull(index.atDistance(123.4))

@@ -56,7 +56,7 @@ class SplitsTest {
     fun `a split interval that is not exactly representable terminates and still sums to total`() {
         val mile = 1609.344
         val segments = Segment.segmentsOf(straightLine(3_000))
-        val total = Statistics.distance(segments)
+        val total = Statistics.distance(segments, ActivityType.CYCLING)
 
         val splits = Statistics.splits(segments, ActivityType.CYCLING, mile)
 
@@ -77,7 +77,7 @@ class SplitsTest {
     @Timeout(10)
     fun `a range of awkward intervals all terminate and conserve distance`() {
         val segments = Segment.segmentsOf(straightLine(500))
-        val total = Statistics.distance(segments)
+        val total = Statistics.distance(segments, ActivityType.CYCLING)
         // Thirds, a mile, a nautical mile, a yard-derived furlong: none land on binary boundaries.
         listOf(1609.344, 1852.0, 201.168, 100.0 / 3.0, 7.3).forEach { interval ->
             val splits = Statistics.splits(segments, ActivityType.CYCLING, interval)
@@ -89,7 +89,7 @@ class SplitsTest {
     @Test
     fun `split distances sum to total and only the last is short`() {
         val segments = Segment.segmentsOf(straightLine(40))
-        val total = Statistics.distance(segments)
+        val total = Statistics.distance(segments, ActivityType.CYCLING)
         val splitDistance = 10.0
 
         val splits = Statistics.splits(segments, ActivityType.CYCLING, splitDistance)
@@ -137,7 +137,7 @@ class SplitsTest {
 
         assertEquals(1, splits.size, "everything fits in one split")
         val only = splits.single()
-        assertEquals(Statistics.distance(segments), only.distance, 1e-6)
+        assertEquals(Statistics.distance(segments, ActivityType.CYCLING), only.distance, 1e-6)
         assertEquals(
             Statistics.movingTime(segments, ActivityType.CYCLING).inWholeSeconds,
             only.movingTime.inWholeSeconds,

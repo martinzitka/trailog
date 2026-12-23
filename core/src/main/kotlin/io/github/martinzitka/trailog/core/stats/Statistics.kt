@@ -16,6 +16,19 @@ import kotlin.time.DurationUnit
  */
 object Statistics {
 
+    /**
+     * The version of the algorithms behind [compute]. Stored beside every cached result, so a
+     * cache written by an older version is recognised and rebuilt from raw points.
+     *
+     * **Bump it with any change that alters a stored figure**, and report the before/after deltas
+     * over the fixtures and the history (CLAUDE.md). Silent changes to historical numbers are a
+     * bug; so are improved numbers that never reach the activities already recorded.
+     *
+     * - 1: everything before the pause rule.
+     * - 2: no distance across a pause hidden inside a segment ([Pauses], ADR 0026).
+     */
+    const val ALGORITHM_VERSION: Int = 2
+
     /** Convenience: segment an activity's raw points and compute everything at once. */
     fun compute(activity: Activity): ActivityStats =
         compute(activity.segments(), activity.type)
@@ -25,7 +38,7 @@ object Statistics {
         splits(activity.segments(), activity.type, splitDistance)
 
     fun compute(segments: List<Segment>, type: ActivityType): ActivityStats {
-        val distance = distance(segments)
+        val distance = distance(segments, type)
         val moving = movingTime(segments, type)
         val movingSeconds = moving.toDouble(DurationUnit.SECONDS)
         val elevation = Elevation.change(segments)
@@ -42,10 +55,18 @@ object Statistics {
         )
     }
 
-    /** Total distance in metres: haversine hops summed within each segment, never across. */
-    fun distance(segments: List<Segment>): Double =
+    /**
+     * Total distance in metres: haversine hops summed within each segment, never across, and with
+     * no distance for a hop that is a pause ([Pauses]). [minPause] exists so a sweep can try other
+     * values; everything else takes the default.
+     */
+    fun distance(
+        segments: List<Segment>,
+        type: ActivityType,
+        minPause: Duration = Pauses.MIN_PAUSE,
+    ): Double =
         segments.sumOf { seg ->
-            seg.points.zipWithNext { a, b -> hop(a, b) }.sum()
+            seg.points.zipWithNext { a, b -> Pauses.hopDistance(a, b, type, minPause) }.sum()
         }
 
     /**
@@ -120,7 +141,7 @@ object Statistics {
             val segAltCum = ArrayList<Double>()
             if (seg.points.first().altitude != null) segAltCum.add(cumulative)
             for ((a, b) in seg.points.zipWithNext()) {
-                val hopDistance = hop(a, b)
+                val hopDistance = Pauses.hopDistance(a, b, type)
                 val dt = b.time - a.time
                 val seconds = dt.toDouble(DurationUnit.SECONDS)
                 val moving = seconds > 0 && hopDistance / seconds >= type.movingSpeedThreshold

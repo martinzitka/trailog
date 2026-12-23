@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import io.github.martinzitka.trailog.core.stats.Statistics
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,7 +52,7 @@ class TrailogDatabaseMigrationTest {
         createVersion1Database()
 
         val db = Room.databaseBuilder(context, TrailogDatabase::class.java, dbName)
-            .addMigrations(TrailogDatabase.MIGRATION_1_2, TrailogDatabase.MIGRATION_2_3)
+            .addMigrations(TrailogDatabase.MIGRATION_1_2, TrailogDatabase.MIGRATION_2_3, TrailogDatabase.MIGRATION_3_4)
             .build()
         try {
             // Raw points are sacred: every fix recorded under v1 survives the upgrade untouched.
@@ -88,7 +89,7 @@ class TrailogDatabaseMigrationTest {
         createVersion2Database()
 
         val db = Room.databaseBuilder(context, TrailogDatabase::class.java, dbName)
-            .addMigrations(TrailogDatabase.MIGRATION_1_2, TrailogDatabase.MIGRATION_2_3)
+            .addMigrations(TrailogDatabase.MIGRATION_1_2, TrailogDatabase.MIGRATION_2_3, TrailogDatabase.MIGRATION_3_4)
             .build()
         try {
             // Purely additive: the fixes and the activity recorded under v2 are untouched.
@@ -105,6 +106,31 @@ class TrailogDatabaseMigrationTest {
                 SensorSampleEntity(activityId = RIDE, time = 1_500, type = "HEART_RATE", value = 142.0),
             )
             assertEquals(1, db.sensorSampleDao().countFor(RIDE))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migrate3To4_marksExistingStatsAsTheFirstAlgorithm_soTheyAreRebuilt() = runTest {
+        createVersion3Database()
+
+        val db = Room.databaseBuilder(context, TrailogDatabase::class.java, dbName)
+            .addMigrations(TrailogDatabase.MIGRATION_1_2, TrailogDatabase.MIGRATION_2_3, TrailogDatabase.MIGRATION_3_4)
+            .build()
+        try {
+            // Raw points and the activity are untouched; the cached figure survives as it was.
+            assertEquals(2, db.rawPointDao().countFor(RIDE))
+            val cached = db.activityStatsDao().byId(RIDE)!!
+            assertEquals(123.0, cached.distance, 1e-9)
+            assertEquals(1, cached.algorithmVersion)
+
+            // It is now recognised as stale, and the backfill rebuilds it from the raw points.
+            val repository = ActivityRepository(db) { 999L }
+            assertEquals(1, repository.recomputeStale())
+            val rebuilt = db.activityStatsDao().byId(RIDE)!!
+            assertEquals(Statistics.ALGORITHM_VERSION, rebuilt.algorithmVersion)
+            assertEquals(2, rebuilt.pointCount)
         } finally {
             db.close()
         }
@@ -166,6 +192,42 @@ class TrailogDatabaseMigrationTest {
         helper.close()
     }
 
+    /** Builds the version-3 schema — version 2 plus `sensor_samples` — with one cached activity. */
+    private fun createVersion3Database() {
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(3) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(RAW_POINTS_V1)
+                        db.execSQL(RAW_POINTS_INDEX_V1)
+                        db.execSQL(RECORDING_SESSIONS_V1)
+                        db.execSQL(ACTIVITIES_V2)
+                        db.execSQL(ACTIVITY_STATS_V2)
+                        db.execSQL(SENSOR_SAMPLES_V3)
+                        db.execSQL(SENSOR_SAMPLES_INDEX_V3)
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build(),
+        )
+        helper.writableDatabase.use { db ->
+            db.execSQL(
+                "INSERT INTO activities (id, type, name, notes, startTime, createdAt, updatedAt) " +
+                    "VALUES ('$RIDE', 'CYCLING', 'Morning ride', NULL, 1000, 1000, 1000)",
+            )
+            db.execSQL(insertPoint(RIDE, 0, 1_000))
+            db.execSQL(insertPoint(RIDE, 0, 2_000))
+            db.execSQL(
+                "INSERT INTO activity_stats (activityId, distance, elapsedTime, movingTime, averageSpeed, " +
+                    "maxSpeed, elevationGain, elevationLoss, segmentCount, pointCount, computedAt) " +
+                    "VALUES ('$RIDE', 123.0, 1000, 1000, 1.0, 1.0, 0.0, 0.0, 1, 2, 500)",
+            )
+        }
+        helper.close()
+    }
+
     private fun insertPoint(activityId: String, segment: Int, time: Long): String =
         "INSERT INTO raw_points " +
             "(activityId, segmentIndex, time, recordedAt, latitude, longitude, altitude, accuracy, speed, bearing, pressure) " +
@@ -208,5 +270,17 @@ class TrailogDatabaseMigrationTest {
                 "`computedAt` INTEGER NOT NULL, PRIMARY KEY(`activityId`), " +
                 "FOREIGN KEY(`activityId`) REFERENCES `activities`(`id`) " +
                 "ON UPDATE NO ACTION ON DELETE CASCADE)"
+
+        // The version-3 addition exactly as the 2 → 3 migration created it.
+        const val SENSOR_SAMPLES_V3 =
+            "CREATE TABLE IF NOT EXISTS `sensor_samples` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`activityId` TEXT NOT NULL, `time` INTEGER NOT NULL, " +
+                "`type` TEXT NOT NULL, `value` REAL NOT NULL, " +
+                "FOREIGN KEY(`activityId`) REFERENCES `activities`(`id`) " +
+                "ON UPDATE NO ACTION ON DELETE CASCADE)"
+        const val SENSOR_SAMPLES_INDEX_V3 =
+            "CREATE INDEX IF NOT EXISTS `index_sensor_samples_activityId_time` " +
+                "ON `sensor_samples` (`activityId`, `time`)"
     }
 }

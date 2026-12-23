@@ -187,11 +187,11 @@ class ActivityDetailViewModel(
             segments = segments.map { seg ->
                 seg.points.map { TracePoint(it.latitude, it.longitude) }
             },
-            elevationProfile = TrackProfile.elevation(segments),
+            elevationProfile = TrackProfile.elevation(segments, type),
             speedProfile = TrackProfile.speed(segments, type),
             // Built here rather than in the map screen so it is produced on [computeDispatcher]
             // with the profiles it has to agree with, off the main thread.
-            track = TrackIndex.of(segments),
+            track = TrackIndex.of(segments, type),
             splits = splitsOf(segments, type, splitInterval),
             splitLaps = laps,
             statsPending = cached == null,

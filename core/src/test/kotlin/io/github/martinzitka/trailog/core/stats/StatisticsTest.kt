@@ -31,7 +31,7 @@ class StatisticsTest {
         )
         val expected = Geo.haversine(50.0, 14.0000, 50.0, 14.0001) +
             Geo.haversine(50.0, 14.0001, 50.0, 14.0002)
-        assertEquals(expected, Statistics.distance(Segment.segmentsOf(pts)), 1e-6)
+        assertEquals(expected, Statistics.distance(Segment.segmentsOf(pts), ActivityType.CYCLING), 1e-6)
     }
 
     @Test
@@ -53,7 +53,7 @@ class StatisticsTest {
                 Geo.haversine(50.0, 14.0100, 50.0, 14.0101)
         val jump = Geo.haversine(50.0, 14.0002, 50.0, 14.0100) // ~700 m, must be excluded
 
-        val distance = Statistics.distance(segments)
+        val distance = Statistics.distance(segments, ActivityType.CYCLING)
         assertEquals(withinSegments, distance, 1e-6)
         assertTrue(
             distance < jump / 10,
