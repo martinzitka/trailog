@@ -29,7 +29,7 @@ implementation detail.
 
 **The activity is finalised first, and the prompt is a dialog on the Record screen afterwards.**
 
-`RecordViewModel.stop()` calls `engine.requestStop()` and `engine.finalize()` and only then raises
+`RecordViewModel.stop()` calls `engine.requestStop()` and `engine.finish()` and only then raises
 a `NamingPrompt`. By the time any UI appears, the ride is on disk and the recording session row is
 gone.
 

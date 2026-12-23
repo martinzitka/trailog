@@ -137,14 +137,14 @@ class AndroidRecordingEngine internal constructor(
         Log.i(TAG, "requestStop")
     }
 
-    override fun finalize() {
+    override fun finish() {
         val current = _session.value ?: return
         // Validates STOPPING/RECOVERING -> IDLE; throws for anything else.
         current.apply(RecordingCommand.FINALIZE)
         _session.value = null
         val activityId = current.activityId.toString()
         scope.launch { clearFinalisedSession(activityId) }
-        Log.i(TAG, "finalize: session cleared")
+        Log.i(TAG, "finish: session cleared")
         RecordingForegroundService.stop(appContext)
     }
 
@@ -152,7 +152,7 @@ class AndroidRecordingEngine internal constructor(
      * The durable half of finalising: drop the session row and fill the statistics cache from
      * the raw points now the activity is complete.
      *
-     * Separated from [finalize] so the recovery path can *await* it. Recovery that reported
+     * Separated from [finish] so the recovery path can *await* it. Recovery that reported
      * success while the delete was still in flight would leave the window it exists to close —
      * a second interruption before the row is gone puts the app straight back into the wedge.
      *

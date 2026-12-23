@@ -41,12 +41,20 @@ interface RecordingEngine {
 
     /**
      * The user asked to stop; moves to [RecordingState.STOPPING]. Confirmation is the caller's
-     * responsibility (CLAUDE.md: an accidental stop loses a ride). Call [finalize] to complete.
+     * responsibility (CLAUDE.md: an accidental stop loses a ride). Call [finish] to complete.
      */
     fun requestStop()
 
-    /** Finalises the session into an activity and returns to [RecordingState.IDLE]. */
-    fun finalize()
+    /**
+     * Finalises the session into an activity and returns to [RecordingState.IDLE].
+     *
+     * Deliberately **not** named `finalize`. A public no-argument `finalize()` overrides
+     * `Object.finalize` on the JVM, so the garbage collector would call it on any engine it
+     * collects — finishing whatever session that instance still held, on the finalizer thread,
+     * at a moment nobody chose. It did exactly that in the test suite. `RecordingEngineNamingTest`
+     * keeps the name from coming back.
+     */
+    fun finish()
 
     /**
      * Resumes an interrupted session that the recovery policy left in [RecordingState.RECOVERING]

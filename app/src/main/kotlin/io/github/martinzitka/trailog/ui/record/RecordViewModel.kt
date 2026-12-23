@@ -117,7 +117,7 @@ class RecordViewModel(
     fun stop() {
         val finished = engine.session.value
         engine.requestStop()
-        engine.finalize()
+        engine.finish()
         finished?.let { raiseNamingPrompt(it) }
     }
 
@@ -131,7 +131,7 @@ class RecordViewModel(
      */
     fun recoverFinish() {
         val finished = engine.session.value
-        engine.finalize()
+        engine.finish()
         finished?.let { raiseNamingPrompt(it) }
     }
 

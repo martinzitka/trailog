@@ -36,7 +36,12 @@ import org.robolectric.annotation.Config
 class StoppingRecoveryTest {
 
     private lateinit var db: TrailogDatabase
-    private lateinit var engine: AndroidRecordingEngine
+
+    // Lazy, so a test that builds its own engine does not also leave this one's startup work
+    // running on Dispatchers.IO against a database tearDown is about to close.
+    private val engine by lazy {
+        AndroidRecordingEngine(ApplicationProvider.getApplicationContext(), db)
+    }
 
     @Before
     fun setUp() {
@@ -52,7 +57,6 @@ class StoppingRecoveryTest {
             .setTransactionExecutor { it.run() }
             .allowMainThreadQueries()
             .build()
-        engine = AndroidRecordingEngine(ApplicationProvider.getApplicationContext(), db)
     }
 
     @After
