@@ -125,10 +125,11 @@ class TrackFilterTest {
         val jittered = clean.mapIndexed { i, p ->
             if (i % 2 == 1) p.copy(latitude = 50.0 + 0.0003) else p // ~33 m sideways spikes
         }
-        val trueLen = io.github.martinzitka.trailog.core.stats.Statistics.distance(Segment.segmentsOf(clean))
-        val rawLen = io.github.martinzitka.trailog.core.stats.Statistics.distance(Segment.segmentsOf(jittered))
+        val trueLen = io.github.martinzitka.trailog.core.stats.Statistics.distance(Segment.segmentsOf(clean), ActivityType.CYCLING)
+        val rawLen = io.github.martinzitka.trailog.core.stats.Statistics.distance(Segment.segmentsOf(jittered), ActivityType.CYCLING)
         val filteredLen = io.github.martinzitka.trailog.core.stats.Statistics.distance(
             SpeedFilter(ActivityType.CYCLING.maxPlausibleSpeed).apply(Segment.segmentsOf(jittered)),
+            ActivityType.CYCLING,
         )
         assertTrue(rawLen > trueLen, "sanity: jitter should inflate raw distance")
         assertTrue(filteredLen < rawLen, "filtering should reduce the inflation")

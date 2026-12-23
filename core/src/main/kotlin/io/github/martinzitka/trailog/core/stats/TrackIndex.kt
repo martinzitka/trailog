@@ -1,6 +1,7 @@
 package io.github.martinzitka.trailog.core.stats
 
 import io.github.martinzitka.trailog.core.geo.Geo
+import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.Segment
 import kotlinx.datetime.Instant
@@ -150,9 +151,10 @@ class TrackIndex private constructor(
 
         /**
          * Indexes a track. Segments are walked in the order given, and the running distance
-         * carries across a segment boundary **without** adding the gap that separates them.
+         * carries across a segment boundary **without** adding the gap that separates them, and adds
+         * nothing for a pause ([Pauses]), so it matches [Statistics.distance] for the same [type].
          */
-        fun of(segments: List<Segment>): TrackIndex {
+        fun of(segments: List<Segment>, type: ActivityType): TrackIndex {
             val total = segments.sumOf { it.points.size }
             if (total == 0) return EMPTY
 
@@ -164,12 +166,7 @@ class TrackIndex private constructor(
                 segment.points.forEachIndexed { indexInSegment, point ->
                     if (indexInSegment > 0) {
                         val previous = segment.points[indexInSegment - 1]
-                        cumulative += Geo.haversine(
-                            previous.latitude,
-                            previous.longitude,
-                            point.latitude,
-                            point.longitude,
-                        )
+                        cumulative += Pauses.hopDistance(previous, point, type)
                     }
                     points.add(point)
                     distances[i] = cumulative

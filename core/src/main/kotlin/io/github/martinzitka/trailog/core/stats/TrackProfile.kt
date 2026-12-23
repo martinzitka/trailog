@@ -1,6 +1,5 @@
 package io.github.martinzitka.trailog.core.stats
 
-import io.github.martinzitka.trailog.core.geo.Geo
 import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.Segment
@@ -146,10 +145,11 @@ object TrackProfile {
      */
     fun elevation(
         segments: List<Segment>,
+        type: ActivityType,
         params: ElevationParams = ElevationParams(),
         maxSamples: Int = DEFAULT_MAX_SAMPLES,
     ): ProfileSeries {
-        val raw = perSegmentSamples(segments) { points, distances ->
+        val raw = perSegmentSamples(segments, type) { points, distances ->
             val altitudes = ArrayList<Double>(points.size)
             val xs = ArrayList<Double>(points.size)
             points.forEachIndexed { i, point ->
@@ -191,7 +191,7 @@ object TrackProfile {
     ): ProfileSeries {
         require(smoothingWindow >= 1) { "smoothingWindow must be >= 1, was $smoothingWindow" }
 
-        val raw = perSegmentSamples(segments) { points, distances ->
+        val raw = perSegmentSamples(segments, type) { points, distances ->
             if (points.size < 2) {
                 emptyList()
             } else {
@@ -215,11 +215,12 @@ object TrackProfile {
 
     /**
      * Runs [build] over each segment's points alongside their cumulative distances. The running
-     * total carries across segments **without** adding the gap between them, so the x-axis matches
-     * [Statistics.distance] and a gap advances it by nothing.
+     * total carries across segments **without** adding the gap between them, and adds nothing for a
+     * pause ([Pauses]), so the x-axis matches [Statistics.distance] exactly.
      */
     private inline fun perSegmentSamples(
         segments: List<Segment>,
+        type: ActivityType,
         build: (points: List<RawPoint>, distances: List<Double>) -> List<ProfileSample>,
     ): List<List<ProfileSample>> {
         var cumulative = 0.0
@@ -230,7 +231,7 @@ object TrackProfile {
             val distances = ArrayList<Double>(points.size)
             distances.add(cumulative)
             for ((a, b) in points.zipWithNext()) {
-                cumulative += Geo.haversine(a.latitude, a.longitude, b.latitude, b.longitude)
+                cumulative += Pauses.hopDistance(a, b, type)
                 distances.add(cumulative)
             }
             val samples = build(points, distances)

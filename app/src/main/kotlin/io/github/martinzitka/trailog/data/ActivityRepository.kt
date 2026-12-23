@@ -240,18 +240,19 @@ class ActivityRepository(
     }
 
     /**
-     * Recompute the activities that have **no** cached statistics yet, and return how many were
-     * rebuilt. Activities whose cache already exists are left alone.
+     * Recompute the activities whose cached statistics are **missing or out of date**, and return
+     * how many were rebuilt. A cache row computed by the current [Statistics.ALGORITHM_VERSION] is
+     * left alone.
      *
-     * This is the backfill for recordings whose metadata row predates the statistics cache — the
-     * ones the 1 → 2 migration created from raw points. Without it their figures would stay
-     * pending forever, because [recompute] otherwise only runs when an activity is finalised.
+     * This is how an improvement to the statistics reaches activities already recorded. Without
+     * it, [recompute] only runs when an activity is finalised or edited, so every older activity
+     * would keep its old figures forever. It also fills the rows the 1 → 2 migration left empty.
      *
-     * Cheap when there is nothing to do: one query returning no rows. It is *not* the path for an
-     * algorithm change — that is [recomputeAll], which rebuilds caches that already exist.
+     * Cheap when there is nothing to do: one query returning no rows. Each activity is rebuilt and
+     * stamped on its own, so a run cut short resumes where it stopped on the next launch.
      */
-    suspend fun recomputeMissing(): Int {
-        val ids = activities.idsWithoutStats()
+    suspend fun recomputeStale(): Int {
+        val ids = activities.idsWithStaleStats(Statistics.ALGORITHM_VERSION)
         for (id in ids) recompute(id)
         return ids.size
     }

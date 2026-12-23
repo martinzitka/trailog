@@ -4,7 +4,8 @@ Date: 2026-08-14
 
 ## Status
 
-Accepted
+Accepted. Amended by [ADR 0026](0026-a-pause-inside-a-segment-adds-no-distance.md): a gap inside a
+segment whose straight line is slower than the moving threshold is a pause, and adds no distance.
 
 ## Context
 

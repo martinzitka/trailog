@@ -4,9 +4,12 @@ import io.github.martinzitka.trailog.core.filter.Filters
 import io.github.martinzitka.trailog.core.geo.Geo
 import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.model.Segment
+import io.github.martinzitka.trailog.core.stats.Pauses
 import io.github.martinzitka.trailog.core.stats.Statistics
 import java.io.File
 import kotlin.math.abs
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 
 /**
@@ -121,11 +124,21 @@ object Diagnostics {
          * rhythm is the rule that can hold across a decade of changing recorders.
          */
         val adaptiveSplitErrors: Map<Int, Double>,
+        /**
+         * Distance error under [Pauses]' rule — no distance for a hop longer than N seconds whose
+         * straight line is slower than the type's moving threshold — keyed by N. Moving time and
+         * elevation are unaffected by construction, so only distance is swept.
+         */
+        val pauseErrors: Map<Int, Double>,
+        /** Distance in metres before the pause rule: every hop counted. The before/after baseline. */
+        val unpausedDistance: Double,
     ) {
         /** The GPX covers materially less time than the source says the workout lasted. */
         val truncated: Boolean
             get() = sourceElapsed > 0 && trackSpan < sourceElapsed * 0.9
         val rawDistanceError: Double get() = error(rawDistance, sourceDistance)
+        /** The distance error before [Pauses] existed — the "before" of the before/after report. */
+        val unpausedDistanceError: Double get() = error(unpausedDistance, sourceDistance)
         val filteredDistanceError: Double get() = error(filteredDistance, sourceDistance)
         val rawMovingError: Double get() = error(rawMoving, sourceMoving)
         val filteredMovingError: Double get() = error(filteredMoving, sourceMoving)
@@ -148,6 +161,7 @@ object Diagnostics {
         smoothingWindows: List<Int> = emptyList(),
         gapThresholds: List<Int> = emptyList(),
         cadenceMultiples: List<Int> = emptyList(),
+        pauseThresholds: List<Int> = emptyList(),
     ): List<Comparison> {
         val catalogue = WorkoutCatalog.read(File(exportDir, "workouts.json"))
         val source = ExportSource.open(exportDir)
@@ -244,24 +258,29 @@ object Diagnostics {
                 bridgedGaps = bridged,
                 combinedErrors = gapThresholds.associateWith { seconds ->
                     val despiked = Filters.default(workout.type).apply(segments)
-                    val distance = Statistics.distance(splitOnGaps(despiked, seconds.toDouble()))
+                    val distance = Statistics.distance(splitOnGaps(despiked, seconds.toDouble()), workout.type, Duration.INFINITE)
                     (distance - sourceDistance) / sourceDistance * 100.0
                 },
                 adaptiveSplitErrors = cadenceMultiples.associateWith { multiple ->
                     // Floored so a 1 Hz track is not chopped at every 6 s traffic light.
                     val threshold = maxOf(cadence * multiple, 15.0)
-                    val distance = Statistics.distance(splitOnGaps(segments, threshold))
+                    val distance = Statistics.distance(splitOnGaps(segments, threshold), workout.type, Duration.INFINITE)
                     (distance - sourceDistance) / sourceDistance * 100.0
                 },
                 distanceInLongHops = longHopDistance,
+                pauseErrors = pauseThresholds.associateWith { seconds ->
+                    val distance = Statistics.distance(segments, workout.type, seconds.seconds)
+                    (distance - sourceDistance) / sourceDistance * 100.0
+                },
+                unpausedDistance = Statistics.distance(segments, workout.type, Duration.INFINITE),
                 gapSplitErrors = gapThresholds.associateWith { seconds ->
                     val resegmented = splitOnGaps(segments, seconds.toDouble())
-                    val distance = Statistics.distance(resegmented)
+                    val distance = Statistics.distance(resegmented, workout.type, Duration.INFINITE)
                     (distance - sourceDistance) / sourceDistance * 100.0
                 },
                 smoothedErrors = smoothingWindows.associateWith { window ->
                     val smoothed = Filters.smoothed(workout.type, window = window).apply(segments)
-                    val distance = Statistics.distance(smoothed)
+                    val distance = Statistics.distance(smoothed, workout.type, Duration.INFINITE)
                     (distance - sourceDistance) / sourceDistance * 100.0
                 },
             )

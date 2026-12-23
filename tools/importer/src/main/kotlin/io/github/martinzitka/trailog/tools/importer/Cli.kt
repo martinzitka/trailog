@@ -1,6 +1,7 @@
 package io.github.martinzitka.trailog.tools.importer
 
 import io.github.martinzitka.trailog.core.model.ActivityType
+import io.github.martinzitka.trailog.core.stats.Pauses
 import java.io.File
 import java.io.OutputStream
 import kotlin.math.abs
@@ -124,7 +125,8 @@ private fun stats(args: Array<String>) {
     val windows = listOf(3, 5, 7, 9, 11, 15)
     val gapThresholds = listOf(10, 20, 30, 60, 120, 300)
     val cadenceMultiples = listOf(3, 5, 10, 20, 40)
-    val rows = Diagnostics.compare(exportDir, types, windows, gapThresholds, cadenceMultiples)
+    val pauseThresholds = listOf(10, 20, 30, 60)
+    val rows = Diagnostics.compare(exportDir, types, windows, gapThresholds, cadenceMultiples, pauseThresholds)
     if (rows.isEmpty()) {
         println("No comparable workouts — nothing with both a track and a source distance.")
         return
@@ -138,7 +140,48 @@ private fun stats(args: Array<String>) {
     printGapSweep(rows, gapThresholds)
     printAdaptiveSweep(rows, cadenceMultiples)
     printGapCharacter(rows)
+    printPauseEffect(rows, pauseThresholds)
     printWorst(rows)
+}
+
+/**
+ * What [io.github.martinzitka.trailog.core.stats.Pauses] does to distance: before (every hop
+ * counted) against the threshold actually in use, plus the other thresholds that were considered.
+ * CLAUDE.md requires a change to a statistic to be reported as a before/after delta.
+ */
+private fun printPauseEffect(rows: List<Diagnostics.Comparison>, thresholds: List<Int>) {
+    println("PAUSE RULE — no distance for a hop > N s slower than the type's moving threshold")
+    println("  (in use: N = ${Pauses.MIN_PAUSE.inWholeSeconds} s; moving time and elevation are unchanged by construction)")
+    println("  %-18s %-7s %9s %9s %10s %11s %11s".format(
+        "type", "gap >", "median|e|", "p90|e|", "within 1%", "clean kept", "long/short",
+    ))
+    for (type in rows.map { it.type }.distinct()) {
+        val group = rows.filter { it.type == type }
+        val before = group.map { it.unpausedDistanceError }
+        val clean = group.filter { abs(it.unpausedDistanceError) <= 1.0 }
+        println("  %-18s %-7s %8.2f%% %8.2f%% %5d/%-4d %11s %5d/%-5d".format(
+            type.name, "before",
+            before.map { abs(it) }.percentile(50.0), before.map { abs(it) }.percentile(90.0),
+            before.withinPercent(1.0), group.size, "-",
+            before.count { it > 1.0 }, before.count { it < -1.0 },
+        ))
+        for (seconds in thresholds) {
+            val errors = group.mapNotNull { it.pauseErrors[seconds] }
+            val keptClean = clean.count { abs(it.pauseErrors[seconds] ?: 99.0) <= 1.0 }
+            println("  %-18s %-7s %8.2f%% %8.2f%% %5d/%-4d %5d/%-5d %5d/%-5d".format(
+                "", "${seconds}s",
+                errors.map { abs(it) }.percentile(50.0), errors.map { abs(it) }.percentile(90.0),
+                errors.withinPercent(1.0), errors.size, keptClean, clean.size,
+                errors.count { it > 1.0 }, errors.count { it < -1.0 },
+            ))
+        }
+    }
+    val total = rows.sumOf { it.unpausedDistance }
+    val removed = total - rows.sumOf { it.rawDistance }
+    println("  distance no longer counted across all ${rows.size} tracks: %.1f km of %.0f km (%.2f%%)".format(
+        removed / 1000.0, total / 1000.0, if (total > 0) removed / total * 100 else 0.0,
+    ))
+    println()
 }
 
 /**

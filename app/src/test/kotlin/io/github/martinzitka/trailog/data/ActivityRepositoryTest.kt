@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.data
 
+import io.github.martinzitka.trailog.core.stats.Statistics
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import io.github.martinzitka.trailog.core.geo.Geo
@@ -107,7 +108,7 @@ class ActivityRepositoryTest {
     }
 
     @Test
-    fun recomputeMissing_fillsTheGaps_andLeavesCachedActivitiesAlone() = runTest {
+    fun recomputeStale_fillsTheGaps_andLeavesCurrentCachesAlone() = runTest {
         db.activityDao().upsert(activity(ID_A))
         db.activityDao().upsert(activity(ID_B))
         insert(ID_A, segment = 0, time = 1_000, lat = 50.0, lon = 14.0)
@@ -121,7 +122,7 @@ class ActivityRepositoryTest {
         // A grows a third fix. A recompute of A would notice; the backfill must not touch it.
         insert(ID_A, segment = 0, time = 3_000, lat = 50.0, lon = 14.0028)
 
-        assertEquals(1, repository.recomputeMissing())
+        assertEquals(1, repository.recomputeStale())
 
         assertNotNull(db.activityStatsDao().byId(ID_B))
         assertEquals(cachedA.distance, db.activityStatsDao().byId(ID_A)!!.distance, 1e-9)
@@ -129,12 +130,33 @@ class ActivityRepositoryTest {
     }
 
     @Test
-    fun recomputeMissing_doesNothing_whenEveryActivityIsCached() = runTest {
+    fun recomputeStale_rebuildsCachesFromAnOlderAlgorithm() = runTest {
+        db.activityDao().upsert(activity(ID_A))
+        insert(ID_A, segment = 0, time = 1_000, lat = 50.0, lon = 14.0)
+        insert(ID_A, segment = 0, time = 2_000, lat = 50.0, lon = 14.0014)
+        repository.recompute(ID_A)
+        // A cache row as an older algorithm left it: a different figure, an older version.
+        val current = db.activityStatsDao().byId(ID_A)!!
+        db.activityStatsDao().upsert(
+            current.copy(distance = 1.0, algorithmVersion = Statistics.ALGORITHM_VERSION - 1),
+        )
+
+        assertEquals(1, repository.recomputeStale())
+
+        val rebuilt = db.activityStatsDao().byId(ID_A)!!
+        assertEquals(current.distance, rebuilt.distance, 1e-9)
+        assertEquals(Statistics.ALGORITHM_VERSION, rebuilt.algorithmVersion)
+        // And once rebuilt it is current: a second run has nothing to do.
+        assertEquals(0, repository.recomputeStale())
+    }
+
+    @Test
+    fun recomputeStale_doesNothing_whenEveryCacheIsCurrent() = runTest {
         db.activityDao().upsert(activity(ID_A))
         insert(ID_A, segment = 0, time = 1_000, lat = 50.0, lon = 14.0)
         repository.recompute(ID_A)
 
-        assertEquals(0, repository.recomputeMissing())
+        assertEquals(0, repository.recomputeStale())
     }
 
     // ---- metadata editing ------------------------------------------------------------------

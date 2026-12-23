@@ -7,6 +7,7 @@ import io.github.martinzitka.trailog.core.model.SensorType
 import io.github.martinzitka.trailog.core.recording.RecordingSession
 import io.github.martinzitka.trailog.core.recording.RecordingState
 import io.github.martinzitka.trailog.core.stats.ActivityStats
+import io.github.martinzitka.trailog.core.stats.Statistics
 import kotlinx.datetime.Instant
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
@@ -104,6 +105,7 @@ fun ActivityStats.toEntity(activityId: String, computedAt: Long): ActivityStatsE
         segmentCount = segmentCount,
         pointCount = pointCount,
         computedAt = computedAt,
+        algorithmVersion = Statistics.ALGORITHM_VERSION,
     )
 
 fun ActivityStatsEntity.toDomain(): ActivityStats =

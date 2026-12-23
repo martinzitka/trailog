@@ -56,16 +56,17 @@ interface ActivityDao {
     suspend fun allRefsByStartTimeDesc(): List<ActivityRef>
 
     /**
-     * Ids of activities that have no cached statistics row yet — the backfill worklist. This is
-     * non-empty after the 1 → 2 migration, which created `activities` rows for recordings made
-     * before that table existed and left their statistics to be computed later.
+     * Ids of activities whose cached statistics are missing or were computed by an algorithm older
+     * than [version] — the backfill worklist. Missing rows come from the 1 → 2 migration, which
+     * created `activities` rows for recordings made before that table existed; outdated rows come
+     * from every change to the statistics since (`Statistics.ALGORITHM_VERSION`).
      */
     @Query(
         "SELECT a.id FROM activities a " +
             "LEFT JOIN activity_stats s ON s.activityId = a.id " +
-            "WHERE s.activityId IS NULL",
+            "WHERE s.activityId IS NULL OR s.algorithmVersion < :version",
     )
-    suspend fun idsWithoutStats(): List<String>
+    suspend fun idsWithStaleStats(version: Int): List<String>
 
     /** All activities, most recent first — the History list. */
     @Query("SELECT * FROM activities ORDER BY startTime DESC")
