@@ -1,0 +1,30 @@
+# Build context for server/Dockerfile, the only image built from this repository.
+#
+# Allowlist: everything is excluded, then only what the server build needs is let back in.
+# That keeps app/, tools/ (including tools/sports-tracker-export/out, real location history),
+# infra/ (secrets, tile builds), local.properties, keystores and .git out of the context
+# without having to remember each one here.
+*
+
+!gradlew
+!gradle/
+!settings.gradle.kts
+!build.gradle.kts
+!gradle.properties
+!core/
+!server/
+
+# Never send these, even from inside an allowed directory.
+**/build/
+**/.gradle/
+**/.kotlin/
+**/local.properties
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pem
+**/*.token
+**/secrets/
+**/secrets.properties
+core/src/test/
+server/src/test/

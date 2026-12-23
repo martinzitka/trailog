@@ -44,6 +44,21 @@ The debug build carries `applicationIdSuffix = ".debug"` so it coexists with a f
 release build on one device — the developer's real rides can live in the release build while
 experimental debug builds are installed alongside.
 
+## Run the server
+
+The server and its PostgreSQL + PostGIS database run under Docker Compose. Create the database
+password first; there is no default:
+
+```bash
+openssl rand -base64 32 > infra/secrets/db_password
+docker compose -f infra/docker-compose.yml up -d --build
+curl http://127.0.0.1:8080/health   # {"status":"ok"}
+```
+
+It listens on `127.0.0.1` only. See [`infra/README.md`](infra/README.md) for file permissions,
+logs, and what is not covered yet (TLS, reverse proxy and backups come in M3.5). Building the
+server image needs no Android SDK.
+
 ## Install on a device
 
 `installDebug` builds and installs in one step. One-time phone setup: **Settings → About phone
