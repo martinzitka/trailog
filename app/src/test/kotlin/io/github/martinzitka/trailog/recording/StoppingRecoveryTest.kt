@@ -7,6 +7,8 @@ import io.github.martinzitka.trailog.core.recording.RecordingState
 import io.github.martinzitka.trailog.data.ActivityEntity
 import io.github.martinzitka.trailog.data.RecordingSessionEntity
 import io.github.martinzitka.trailog.data.TrailogDatabase
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,7 +43,15 @@ class StoppingRecoveryTest {
         db = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext(),
             TrailogDatabase::class.java,
-        ).build()
+        )
+            // Run queries on the calling thread rather than Room's own pool, so a test dispatcher
+            // controls *all* the engine's background work. Without this, advanceUntilIdle()
+            // returns while a query is still in flight on Room's thread, and an ordering test
+            // passes without testing anything.
+            .setQueryExecutor { it.run() }
+            .setTransactionExecutor { it.run() }
+            .allowMainThreadQueries()
+            .build()
         engine = AndroidRecordingEngine(ApplicationProvider.getApplicationContext(), db)
     }
 
@@ -83,6 +93,32 @@ class StoppingRecoveryTest {
 
         assertEquals(ACTIVITY_ID, db.recordingSessionDao().active()?.activityId)
         assertEquals(RecordingState.RECOVERING, engine.session.value?.state)
+    }
+
+    @Test
+    fun `the startup mirror never overwrites what recovery decided`() = runTest {
+        // Regression: the engine's init block mirrors the stored session into memory on a
+        // background coroutine that nothing ordered against recovery. On a slow machine it read a
+        // STOPPING row, lost the race to recovery finalising it, then wrote the stale session back
+        // over recovery's null — "Saving activity…" for a save that had already finished. That
+        // race is what made the test above fail on CI and pass locally.
+        //
+        // A real race cannot be staged deterministically, so this holds the mirror back until
+        // recovery has finished and then changes the stored state underneath it. A mirror that
+        // still acts after recovery picks the row up; one that stands down, as it must, does not.
+        db.activityDao().upsert(activity())
+        db.recordingSessionDao().upsert(session(RecordingState.STOPPING))
+        val held = AndroidRecordingEngine(
+            ApplicationProvider.getApplicationContext(),
+            db,
+            StandardTestDispatcher(testScheduler),
+        )
+
+        held.recoverInterruptedSession()
+        db.recordingSessionDao().upsert(session(RecordingState.STOPPING))
+        advanceUntilIdle()
+
+        assertNull("recovery's result must stand", held.session.value)
     }
 
     private fun activity() = ActivityEntity(
