@@ -63,6 +63,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.martinzitka.trailog.R
 import io.github.martinzitka.trailog.core.model.ActivityType
+import io.github.martinzitka.trailog.core.recording.RecoveryDecision
+import io.github.martinzitka.trailog.core.recording.RecoveryReport
 import io.github.martinzitka.trailog.ui.format.LocalFormatter
 import io.github.martinzitka.trailog.ui.format.icon
 import io.github.martinzitka.trailog.ui.format.label
@@ -89,6 +91,7 @@ fun RecordScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val state by viewModel.uiState.collectAsState()
     val namingPrompt by viewModel.namingPrompt.collectAsState()
+    val recoveryReport by viewModel.recoveryReport.collectAsState()
 
     // Opt-in only, and only while actually recording (ADR 0011: recording never depends on the
     // screen — the service does the work, so the default is to let the phone sleep and save the
@@ -137,6 +140,11 @@ fun RecordScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Above every state: an auto-resume is reported while recording, a finalisation while
+        // ready to record again.
+        recoveryReport?.let { report ->
+            RecoveryReportCard(report = report, onDismiss = viewModel::dismissRecoveryReport)
+        }
         when (val s = state) {
             is RecordUiState.PermissionsMissing -> PermissionsMissingContent(
                 onGrant = { foregroundLauncher.launch(RecordPermissions.foregroundPermissions()) },
@@ -445,6 +453,45 @@ private fun InterruptedContent(
                 OutlinedButton(onClick = onFinish, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.record_interrupted_finish))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecoveryReportCard(
+    report: RecoveryReport,
+    onDismiss: () -> Unit,
+) {
+    val gap = LocalFormatter.current.elapsedSince(report.gap.inWholeSeconds)
+    val message = when (report.decision) {
+        RecoveryDecision.FinalizeAutomatically ->
+            stringResource(R.string.record_recovery_auto_finalised, gap)
+        // PromptUser never produces a report (RecoveryReport refuses it); resuming is the rest.
+        else -> stringResource(R.string.record_recovery_auto_resumed, gap)
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.Restore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.record_recovery_dismiss))
             }
         }
     }

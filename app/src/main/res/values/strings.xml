@@ -114,6 +114,23 @@
     <!-- %1$s is a coarse gap length. Shown when recovery resumed automatically after a short gap. -->
     <string name="record_recovery_auto_resumed">Recording resumed after a %1$s gap, in a new
         segment.</string>
+    <!-- %1$s is a coarse gap length. Shown when recovery saved a long-interrupted activity on its own. -->
+    <string name="record_recovery_auto_finalised">A recording interrupted %1$s ago was saved
+        automatically with what had been recorded. You will find it in History.</string>
+    <string name="record_recovery_dismiss">Dismiss</string>
+
+    <!-- Recovery notifications: what happened to an interrupted recording. -->
+    <string name="recovery_channel_name">Recording recovery</string>
+    <string name="recovery_channel_description">What happened to a recording that was
+        interrupted, and the question to resume or finish it</string>
+    <string name="recovery_notification_resumed_title">Recording resumed</string>
+    <!-- %1$s is a coarse gap length, e.g. "42s" or "4m". -->
+    <string name="recovery_notification_resumed_text">Interrupted for %1$s. Recording continues in
+        a new segment.</string>
+    <string name="recovery_notification_finalised_title">Interrupted activity saved</string>
+    <!-- %1$s is a coarse gap length, e.g. "4h 10m". -->
+    <string name="recovery_notification_finalised_text">Recording stopped %1$s ago, so the activity
+        was saved with what had been recorded.</string>
 
     <!-- History screen. -->
     <string name="history_loading">Loading your activities…</string>

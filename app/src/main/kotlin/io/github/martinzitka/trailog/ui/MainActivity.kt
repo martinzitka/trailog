@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.ui
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -7,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import io.github.martinzitka.trailog.data.ActivityRepository
 import io.github.martinzitka.trailog.data.TrailogDatabase
 import io.github.martinzitka.trailog.recording.AndroidRecordingEngine
+import io.github.martinzitka.trailog.recording.NotificationRecoveryNotifier
 import io.github.martinzitka.trailog.ui.nav.TrailogApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,10 +30,33 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Only on a genuine cold start, not on every configuration change.
-        if (savedInstanceState == null) backfillMissingStats()
+        if (savedInstanceState == null) {
+            backfillMissingStats()
+            // Not on a configuration change: the intent that started us is already handled.
+            handleRecoveryAction(intent)
+        }
         setContent {
             TrailogApp()
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleRecoveryAction(intent)
+    }
+
+    /**
+     * The **Resume** action on the interrupted-session notification lands here rather than in a
+     * receiver, because restarting the location foreground service needs the app in the
+     * foreground. The engine checks the session is still awaiting an answer before acting.
+     */
+    private fun handleRecoveryAction(intent: Intent?) {
+        if (intent?.action != NotificationRecoveryNotifier.ACTION_RESUME) return
+        val activityId = intent.getStringExtra(NotificationRecoveryNotifier.EXTRA_ACTIVITY_ID) ?: return
+        // Consumed: a later recreation of this Activity must not act on it again.
+        setIntent(Intent(this, MainActivity::class.java))
+        lifecycleScope.launch { engine.answerPrompt(activityId, resume = true) }
     }
 
     override fun onResume() {

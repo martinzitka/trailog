@@ -9,6 +9,7 @@ import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.recording.RecordingEngine
 import io.github.martinzitka.trailog.core.recording.RecordingSession
 import io.github.martinzitka.trailog.core.recording.RecordingState
+import io.github.martinzitka.trailog.core.recording.RecoveryReport
 import io.github.martinzitka.trailog.core.stats.Statistics
 import io.github.martinzitka.trailog.data.ActivityRepository
 import io.github.martinzitka.trailog.data.TrailogDatabase
@@ -89,6 +90,17 @@ class RecordViewModel(
      * lose the prompt.
      */
     val namingPrompt: StateFlow<NamingPrompt?> = _namingPrompt.asStateFlow()
+
+    /**
+     * What recovery did on its own — resumed into a new segment, or saved a long-interrupted
+     * activity — until the user dismisses it. Separate from [uiState] for the same reason as
+     * [namingPrompt]: a finalised activity has no session left, so [uiState] is already
+     * [RecordUiState.Ready] while this still has something to say.
+     */
+    val recoveryReport: StateFlow<RecoveryReport?> = engine.recoveryReport
+
+    /** The user has read the recovery report. */
+    fun dismissRecoveryReport() = engine.dismissRecoveryReport()
 
     // ---- intent ---------------------------------------------------------------------------
 

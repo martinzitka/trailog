@@ -14,6 +14,8 @@ import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.recording.RecordingEngine
 import io.github.martinzitka.trailog.core.recording.RecordingSession
 import io.github.martinzitka.trailog.core.recording.RecordingState
+import io.github.martinzitka.trailog.core.recording.RecoveryDecision
+import io.github.martinzitka.trailog.core.recording.RecoveryReport
 import io.github.martinzitka.trailog.ui.theme.TrailogTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.UUID
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 /**
  * Compose UI test for the Record screen's permission-driven states. Robolectric drives Compose as
@@ -127,6 +131,42 @@ class RecordScreenTest {
         )
     }
 
+    @Test fun `a ride saved by recovery is reported until dismissed`() {
+        grantAllPermissions()
+        val engine = FakeEngine()
+        engine.report.value = RecoveryReport(
+            UUID.fromString("018f0000-0000-7000-8000-000000000001"),
+            RecoveryDecision.FinalizeAutomatically,
+            4.hours + 10.minutes,
+        )
+        composeRule.setContent {
+            TrailogTheme { RecordScreen(viewModel = viewModel(engine)) }
+        }
+
+        composeRule.onNodeWithText("interrupted 4h 10m ago", substring = true).assertIsDisplayed()
+        // Reporting does not get in the way of recording the next ride.
+        composeRule.onNodeWithText("Start recording").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithText("Dismiss").performScrollTo().performClick()
+        composeRule.onNodeWithText("interrupted 4h 10m ago", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `an automatic resume is reported while recording`() {
+        grantAllPermissions()
+        val engine = FakeEngine(recordingSession())
+        engine.report.value = RecoveryReport(
+            UUID.fromString("018f0000-0000-7000-8000-000000000001"),
+            RecoveryDecision.ResumeIntoNewSegment,
+            4.minutes,
+        )
+        composeRule.setContent {
+            TrailogTheme { RecordScreen(viewModel = viewModel(engine)) }
+        }
+
+        composeRule.onNodeWithText("Recording resumed after a 4m gap", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Stop").performScrollTo().assertIsDisplayed()
+    }
+
     private fun grantAllPermissions() {
         val app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(
@@ -142,6 +182,11 @@ class RecordScreenTest {
     private class FakeEngine(initial: RecordingSession? = null) : RecordingEngine {
         private val _session = MutableStateFlow(initial)
         override val session: StateFlow<RecordingSession?> = _session
+        val report = MutableStateFlow<RecoveryReport?>(null)
+        override val recoveryReport: StateFlow<RecoveryReport?> = report
+        override fun dismissRecoveryReport() {
+            report.value = null
+        }
         var finalizeCalls = 0
             private set
 

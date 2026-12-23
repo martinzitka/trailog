@@ -54,5 +54,11 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- The Finish action on the interrupted-session notification. Reached only through that
+             notification's own PendingIntent, so it is not exported. -->
+        <receiver
+            android:name=".recording.RecoveryActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>
