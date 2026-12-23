@@ -90,6 +90,8 @@ fun Application.installHttp(config: ServerConfig) {
 
     install(CallLogging) {
         level = Level.INFO
+        // The container health check hits /health every 30 s; logging it buries everything else.
+        filter { call -> call.request.path() != "/health" }
         format { call ->
             "${call.request.httpMethod.value} ${call.request.path()} -> ${call.response.status()?.value}"
         }
