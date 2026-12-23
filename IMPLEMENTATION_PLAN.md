@@ -381,6 +381,24 @@ track-less activities, exactly like the manual swims: honestly summary-only beat
 > already stored is skipped, never overwritten, so the names and types corrected after a first run
 > survive a second. **Not yet exercised on a device**, which is where the remaining risk is: the
 > ingest volume, not the parsing.
+>
+> **Status 2026-12-23 — the statistics criterion is open, and the evidence points at one fix.**
+> - The export was refreshed and re-verified; the archive is rebuilt with the corrected types. The
+>   type overrides now also cover a long period in which one Sports Tracker id was used for a
+>   different sport than it is today — the "one id, two activities" case above, at scale.
+> - The real import onto the phone is **deliberately deferred** until the backend and web app
+>   exist. The archive keeps growing until then; the additive import makes that safe.
+> - `importer stats` (PR #17) runs the real `:core` statistics against the source's figures. On
+>   the 23 most recent tracks: distance is within 1% for all cycling, MTB and running; **every
+>   walk measures 1.6–2.1% long**. The cause is pauses in the fix stream *inside* the single
+>   `<trkseg>` Sports Tracker writes — a straight line bridged across each one, ~93% of it while
+>   barely moving. **Splitting a new segment wherever fixes pause > 20–30 s brings 23/23 within
+>   1%.** Position smoothing makes distance worse at every window tried, and the default filter
+>   chain does not help (`Filters.default` still has no caller in the app).
+> - **Next:** run `stats` over the whole history to settle the gap threshold, then apply the split
+>   where statistics are computed, with before/after deltas over the fixtures and the history.
+>   Moving time is also off — typically a few percent high, only 14/23 within 2% — and needs its
+>   own look; Sports Tracker's definition of "moving" evidently differs from ours.
 
 Durable. A JVM CLI that uses `:core` for parsing, so there is exactly one GPX parser in the
 project.
