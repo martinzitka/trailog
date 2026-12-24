@@ -12,6 +12,13 @@ coroutines = "1.9.0"
 junitJupiter = "5.11.3"
 junit4 = "4.13.2"
 robolectric = "4.14.1"
+# The Android framework jars Robolectric runs the tests against, instrumented for this Robolectric
+# release: SDK 34, which every test pins with @Config(sdk = [34]), and SDK 35 (= compileSdk),
+# which Robolectric loads to parse the app package. The "-i7" suffix is tied to the Robolectric
+# version, so a Robolectric bump must update these too; a mismatch fails the tests at once with
+# "Path is not a file" rather than downloading anything (app/build.gradle.kts).
+robolectricAndroidAll34 = "14-robolectric-10818077-i7"
+robolectricAndroidAll35 = "15-robolectric-12650502-i7"
 androidxTestCore = "1.6.1"
 kotlinxDatetime = "0.6.1"
 turbine = "1.2.0"
@@ -99,6 +106,8 @@ maplibre-android = { module = "org.maplibre.gl:android-sdk", version.ref = "mapl
 # --- :app tests (JVM, Robolectric) ---
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+robolectric-sdk34 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAll34" }
+robolectric-sdk35 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAll35" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }

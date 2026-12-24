@@ -120,6 +120,41 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
+// The Android framework jars Robolectric runs the tests against are resolved by Gradle, and
+// Robolectric is put in offline mode so it never downloads anything itself.
+//
+// Left to itself, Robolectric fetches these jars (~170 MB each) from Maven Central at test time
+// into ~/.m2, which CI does not cache — so every CI run downloaded them afresh, and Maven Central
+// rate-limited it with HTTP 429, failing every Robolectric test in the run ("Failed to fetch maven
+// artifact org.robolectric:android-all-instrumented"). Resolved here, they land in the Gradle
+// cache that setup-gradle persists between runs, like any other dependency.
+//
+// One configuration per jar: both are versions of the same module, and in a single
+// configuration Gradle's conflict resolution would keep only the newer one.
+val robolectricSdks = listOf(libs.robolectric.sdk34, libs.robolectric.sdk35).map { sdk ->
+    configurations.detachedConfiguration(dependencies.create(sdk.get())).apply {
+        isTransitive = false
+    }
+}
+
+val syncRobolectricSdk = tasks.register<Sync>("syncRobolectricSdk") {
+    from(robolectricSdks)
+    into(layout.buildDirectory.dir("robolectric-sdk"))
+}
+
+tasks.withType<Test>().configureEach {
+    inputs.files(syncRobolectricSdk)
+        .withPropertyName("robolectricSdk")
+        .withPathSensitivity(PathSensitivity.NAME_ONLY)
+    systemProperty("robolectric.offline", "true")
+    // Relative to the test working directory (the project directory), so the build-cache key
+    // does not depend on where the checkout lives.
+    systemProperty(
+        "robolectric.dependency.dir",
+        layout.buildDirectory.dir("robolectric-sdk").get().asFile.relativeTo(projectDir).invariantSeparatorsPath,
+    )
+}
+
 // Room schema JSON is exported here and committed; migration tests validate against it and it
 // records the schema history (CLAUDE.md: migrations forward-only, checked in).
 ksp {
