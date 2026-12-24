@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // :core is pure Kotlin/JVM. It must never depend on Android or Ktor — see CLAUDE.md.
@@ -15,6 +16,9 @@ dependencies {
     // kotlinx.coroutines StateFlow — so consumers (:app, :server) must see them transitively.
     api(libs.kotlinx.coroutines.core)
     api(libs.kotlinx.datetime)
+    // The sync wire protocol (ADR 0032) is defined once, here, and shared by the phone and the
+    // server. `api` because the DTOs are @Serializable and SyncJson is a public Json instance.
+    api(libs.kotlinx.serialization.json)
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)

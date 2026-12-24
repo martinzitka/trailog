@@ -11,6 +11,7 @@ import io.github.martinzitka.trailog.server.support.activity
 import io.github.martinzitka.trailog.server.support.captureLogs
 import io.github.martinzitka.trailog.server.support.heartRate
 import io.github.martinzitka.trailog.server.support.insertUser
+import io.github.martinzitka.trailog.server.support.store
 import io.github.martinzitka.trailog.server.support.straightRun
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
@@ -25,8 +26,8 @@ import kotlin.time.Duration.Companion.minutes
 /**
  * Coordinates never reach a log line (CLAUDE.md), on the success path or the failure path.
  *
- * This is the storage-level harness: [captureLogs] and [CoordinateLeaks] are meant to be reused
- * by the sync tests (M3.3), which will run a whole upload through HTTP under the same assertion.
+ * This is the storage-level check. [captureLogs] and [CoordinateLeaks] are shared with
+ * `SyncLogScrubbingTest`, which runs a whole sync session through HTTP under the same assertion.
  */
 class LogScrubbingTest {
     private val ds = TestDatabase.dataSource
@@ -70,7 +71,7 @@ class LogScrubbingTest {
             activities.store(user, a, T0 + 10.minutes)
             assertEquals(a, activities.find(user, a.id))
             activities.summaries(user)
-            activities.markDeleted(user, a.id, T0 + 11.minutes)
+            activities.delete(user, a.id, T0 + 11.minutes)
 
             val zone = PrivacyZone(UUID.randomUUID(), "Home", latitude, longitude, 150.0)
             zones.create(user, zone)

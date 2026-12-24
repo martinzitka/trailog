@@ -4,7 +4,8 @@ Date: 2026-12-24
 
 ## Status
 
-Accepted
+Accepted. The tombstone decision below is superseded by ADR 0032: deletes now purge the raw data
+and leave only a row in `activity_tombstones`.
 
 ## Context
 

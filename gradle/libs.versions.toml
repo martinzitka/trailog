@@ -48,9 +48,8 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 
-# --- tools (JVM CLIs) ---
-# Generic JSON tree parsing for the throwaway Sports Tracker scraper. Not used by :core,
-# :app or :server, and it leaves with the tool.
+# The sync wire protocol (ADR 0032): :core defines the DTOs, so :app and :server get it from there.
+# The JVM CLIs use it too, for generic JSON tree parsing.
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 
 # --- :server (Ktor) ---
