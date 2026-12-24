@@ -25,6 +25,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import io.github.martinzitka.trailog.ui.account.AccountScreen
+import io.github.martinzitka.trailog.ui.account.AccountViewModel
 import io.github.martinzitka.trailog.ui.detail.ActivityDetailScreen
 import io.github.martinzitka.trailog.ui.detail.ActivityDetailViewModel
 import io.github.martinzitka.trailog.ui.detail.ActivityMapScreen
@@ -178,6 +180,7 @@ private fun TrailogNavigation() {
                     exportViewModel = exportViewModel,
                     importViewModel = importViewModel,
                     onOpenMapData = { navController.navigate(Routes.MAP_DATA) },
+                    onOpenAccount = { navController.navigate(Routes.SERVER_ACCOUNT) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -188,6 +191,17 @@ private fun TrailogNavigation() {
                 )
                 MapDataScreen(
                     viewModel = mapDataViewModel,
+                    onBack = { navController.popBackStack() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            composable(Routes.SERVER_ACCOUNT) {
+                val context = LocalContext.current
+                val accountViewModel: AccountViewModel = viewModel(
+                    factory = AccountViewModel.factory(context),
+                )
+                AccountScreen(
+                    viewModel = accountViewModel,
                     onBack = { navController.popBackStack() },
                     modifier = Modifier.fillMaxSize(),
                 )

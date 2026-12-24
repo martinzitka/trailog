@@ -637,6 +637,20 @@ feed lets each device pull what changed elsewhere. The server side ships first; 
 - [ ] Phone: a sync status the user can see, including a 409 conflict, which a correct client
       never causes.
 
+**App sign-in (M3.3 B, ADR 0033)** — the app's half of M3.2's auth, which sync is built on:
+- [x] Server account screen in Settings: https-only server address, `/auth/methods`, password
+      sign-in and/or "Sign in with <provider>" through a Custom Tab with PKCE S256, signed-in
+      account from `/me`, sign out (`/logout`). Optional; nothing else in the app depends on it.
+- [x] Tokens encrypted with a non-exportable AES-GCM key in the Android Keystore, only ciphertext
+      persisted, behind a `TokenStore` interface. Not `security-crypto`, which is deprecated
+      (ADR 0033; CLAUDE.md updated).
+- [x] API client (`ServerSession`): calls only the configured server, refreshes on 401
+      single-flight, persists the rotated pair atomically, signs out when a refresh is refused.
+- [x] Redirect URI per build type; network security config: system CAs only, cleartext off.
+      A server behind a private CA is unsupported for now.
+- [ ] Verified on a device against a real server and Authentik. Not done: needs the developer's
+      server and identity provider.
+
 ### M3.4 Import, export, backfill
 - Server-side import of GPX, TCX and FIT via `:core`. Now straightforward — the server
   reads plaintext, so the web app can upload a file and let the server parse it rather

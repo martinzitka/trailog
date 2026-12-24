@@ -253,8 +253,7 @@ standard for convenience, and do not add debug backdoors, default credentials, o
 
 **Tokens and sessions.**
 - Short-lived access tokens, rotating refresh tokens with reuse detection.
-- Android: tokens in EncryptedSharedPreferences backed by the Android Keystore. Never
-  plain SharedPreferences, never a file.
+- Android: tokens encrypted with a non-exportable AES-GCM key held in the Android Keystore; only ciphertext is persisted. Never plaintext in SharedPreferences, DataStore or a file. (Not `androidx.security:security-crypto`, which is deprecated.)
 - Web: refresh token in an httpOnly, Secure, SameSite=Strict cookie; access token in
   memory only. Never localStorage or sessionStorage.
 - Rate limiting and progressive backoff on all auth endpoints.

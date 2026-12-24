@@ -34,6 +34,8 @@ logback = "1.5.38"
 testcontainers = "1.21.4"
 bouncycastle = "1.87"
 nimbusOidc = "11.39.1"
+# :app. Custom Tabs for signing in through the server's identity provider (ADR 0033).
+androidxBrowser = "1.8.0"
 
 [libraries]
 # --- :core (pure Kotlin/JVM) ---
@@ -102,7 +104,15 @@ androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref =
 # Chosen over the Google Maps SDK, which CLAUDE.md rules out outright.
 maplibre-android = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
 
+# Sync API client (ADR 0033): the same Ktor line as :server, OkHttp engine (MapLibre already ships
+# OkHttp). Talks only to the server URL the user configured.
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "androidxBrowser" }
+
 # --- :app tests (JVM, Robolectric) ---
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 robolectric-sdk34 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAll34" }

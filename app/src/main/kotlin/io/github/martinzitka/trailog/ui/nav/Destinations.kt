@@ -50,6 +50,9 @@ object Routes {
      */
     const val MAP_DATA = "settings/map-data"
 
+    /** Signing in to the user's own Trailog server (ADR 0033), pushed from Settings. */
+    const val SERVER_ACCOUNT = "settings/account"
+
     /** Destinations that take the whole screen, with no bottom navigation bar. */
     val fullscreen: Set<String> = setOf(ACTIVITY_MAP)
 }

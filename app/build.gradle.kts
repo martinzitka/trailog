@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // M1 Android app. The M0 spike is gone; this is real code. Packages:
@@ -107,6 +108,14 @@ dependencies {
 
     implementation(libs.maplibre.android)
 
+    // Signing in to the user's own Trailog server (ADR 0033). The client calls only the server
+    // URL the user configured; the Custom Tab goes only to that server's /oidc/start.
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.ktor.client.content.negotiation)
+    implementation(libs.ktor.serialization.kotlinx.json)
+    implementation(libs.androidx.browser)
+
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
@@ -114,6 +123,7 @@ dependencies {
     // Already the project's flow-testing tool in :core; needed here because a WhileSubscribed
     // StateFlow only advances while something collects it.
     testImplementation(libs.turbine)
+    testImplementation(libs.ktor.client.mock)
     // Compose UI tests run as JVM unit tests under Robolectric (unitTests.isIncludeAndroidResources).
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

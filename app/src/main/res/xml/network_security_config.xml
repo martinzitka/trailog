@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  TLS policy for every connection the app makes; today that is the user's own Trailog server.
+  ADR 0033.
+
+  - Cleartext is off everywhere. The API carries bearer tokens; on plain http anyone on the path
+    could replay them. This is also the platform default from API 28, written out so it does not
+    depend on targetSdk.
+  - System CAs only. The server is expected to have a publicly trusted certificate (Let's Encrypt,
+    a Tailscale ts.net certificate). User-installed CAs are deliberately not trusted: a CA
+    installed for another purpose could otherwise intercept the app's traffic. A server behind a
+    private CA is unsupported for now; supporting it would be a deliberate later decision.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

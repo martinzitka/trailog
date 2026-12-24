@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Layers
@@ -55,8 +56,8 @@ import io.github.martinzitka.trailog.ui.format.UnitSystem
  * There is no save button. Every change applies immediately and app-wide — the theme repaints and
  * every figure re-renders while this screen is still open.
  *
- * Two rows here are actions rather than settings: Map data, which opens the region packs screen,
- * and the export below.
+ * Some rows here are actions rather than settings: Map data, which opens the region packs screen,
+ * Server account, which opens sign-in to the user's own server (ADR 0033), and the export below.
  *
  * The Data group is the exception to all of that: it holds an action, not a setting. "Export all
  * activities" lives here because this is where the rest of the data rights will land — full export
@@ -71,6 +72,7 @@ fun SettingsScreen(
     importViewModel: ImportViewModel,
     onOpenMapData: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenAccount: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val exportState by exportViewModel.uiState.collectAsStateWithLifecycle()
@@ -182,6 +184,17 @@ fun SettingsScreen(
                 body = stringResource(R.string.settings_keep_screen_on_body),
                 checked = state.keepScreenOnWhileRecording,
                 onCheckedChange = viewModel::setKeepScreenOnWhileRecording,
+            )
+        }
+
+        // Optional, and last but one: nothing above it depends on being signed in (local-first).
+        SettingsGroup(stringResource(R.string.settings_group_account)) {
+            ActionRow(
+                label = stringResource(R.string.account_entry_label),
+                body = stringResource(R.string.account_entry_body),
+                icon = Icons.Filled.AccountCircle,
+                enabled = true,
+                onClick = onOpenAccount,
             )
         }
 
