@@ -20,6 +20,9 @@ import androidx.room.PrimaryKey
  * @property recordedAt epoch millis this row was written — lets ingest lag be measured.
  * @property segmentIndex which segment of the activity this fix belongs to; a gap (crash,
  *   kill, reboot, blackout, or a pause) ends one segment and begins the next.
+ * @property verticalAccuracy, speedAccuracy, bearingAccuracy the OS's error estimates for
+ *   altitude, speed and bearing (ADR 0031). Null when the OS did not report one, and for every
+ *   fix recorded before database version 5.
  */
 @Entity(
     tableName = "raw_points",
@@ -38,4 +41,7 @@ data class RawPointEntity(
     val speed: Double?,
     val bearing: Double?,
     val pressure: Double?,
+    val verticalAccuracy: Double? = null,
+    val speedAccuracy: Double? = null,
+    val bearingAccuracy: Double? = null,
 )

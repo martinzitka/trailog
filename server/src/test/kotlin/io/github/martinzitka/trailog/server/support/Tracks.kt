@@ -44,6 +44,9 @@ fun straightRun(
             bearing = bearing,
             pressure = 98_000.0 - i,
             segmentIndex = segmentIndex,
+            verticalAccuracy = 6.0,
+            speedAccuracy = 0.3,
+            bearingAccuracy = 5.0,
         )
     }
 }

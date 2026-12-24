@@ -144,6 +144,27 @@ class GpxTest {
     }
 
     @Test
+    fun `round-trips the accuracy estimates of altitude, speed and bearing`() {
+        val original = GpxTrack(
+            name = null,
+            description = null,
+            type = null,
+            points = listOf(
+                pt(0, 0, 50.0, 14.0, alt = 200.0, accuracy = 3.0)
+                    .copy(verticalAccuracy = 12.5, speedAccuracy = 0.4, bearingAccuracy = 8.0),
+                // Only one estimate present: the others stay null, not zero.
+                pt(1, 0, 50.0001, 14.0001, alt = 201.0).copy(verticalAccuracy = 9.0),
+            ),
+        )
+
+        val xml = Gpx.write(original)
+        val reparsed = Gpx.read(xml).single()
+
+        assertEquals(original.points, reparsed.points)
+        assertTrue(xml.contains("<trailog:verticalAccuracy>12.5</trailog:verticalAccuracy>"), xml)
+    }
+
+    @Test
     fun `round-trips tiny values without scientific notation`() {
         // A near-zero speed must not serialize as 1.0E-4 (some parsers reject it).
         val track = GpxTrack(null, null, null, listOf(pt(0, 0, 50.0, 14.0, speed = 0.0001)))

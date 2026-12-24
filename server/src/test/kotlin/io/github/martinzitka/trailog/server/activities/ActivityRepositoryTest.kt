@@ -53,7 +53,10 @@ class ActivityRepositoryTest {
             run[2], // out of order
             run[1],
             run[1], // duplicate
-            run[3].copy(altitude = null, accuracy = null, speed = null, bearing = null, pressure = null),
+            run[3].copy(
+                altitude = null, accuracy = null, speed = null, bearing = null, pressure = null,
+                verticalAccuracy = null, speedAccuracy = null, bearingAccuracy = null,
+            ),
             run[4].copy(segmentIndex = 2), // segment indexes need not be contiguous
         )
         val samples = listOf(

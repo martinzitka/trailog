@@ -167,6 +167,9 @@ class RecordingForegroundService : LifecycleService(), LocationListener, SensorE
             bearing = if (location.hasBearing()) location.bearing.toDouble() else null,
             pressure = latestPressure,
             // segmentIndex is stamped by the engine from the current session.
+            verticalAccuracy = if (location.hasVerticalAccuracy()) location.verticalAccuracyMeters.toDouble() else null,
+            speedAccuracy = if (location.hasSpeedAccuracy()) location.speedAccuracyMetersPerSecond.toDouble() else null,
+            bearingAccuracy = if (location.hasBearingAccuracy()) location.bearingAccuracyDegrees.toDouble() else null,
         )
         engine.record(point)
         RecordingDiagnostics.update {
