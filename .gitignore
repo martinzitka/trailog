@@ -54,3 +54,5 @@ infra/secrets/*
 
 # Local Compose overrides. infra/.env.example is the committed template.
 infra/.env
+# Host-specific files such as a private-CA truststore (infra/README.md, "Authentik with a private CA").
+infra/local/

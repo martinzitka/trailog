@@ -80,10 +80,15 @@ automatically. Without this configuration, Trailog never contacts an identity pr
    - *Client type:* **Confidential.** Note the *Client ID* and *Client Secret*.
    - *Redirect URIs:* **Strict**, exactly `<TRAILOG_PUBLIC_URL>/api/v1/auth/oidc/callback`,
      for example `https://trailog.example.org/api/v1/auth/oidc/callback`.
+   - *Grant types:* make sure **`authorization_code`** is among them. Trailog uses no other.
+     Authentik 2026.11 gives a provider created through its API no grant types at all, and
+     then refuses every sign-in.
    - *Signing Key:* **set one** (for example the built-in self-signed certificate, which gives
      RS256). Without a signing key Authentik signs ID tokens with HS256 using the client secret.
-     Trailog refuses that and answers sign-in attempts with `503 idp_unavailable`; its log says
-     why.
+     Trailog refuses that. If the server has not loaded Authentik's discovery document since it
+     started, it answers sign-in attempts with `503 idp_unavailable` and its log says why.
+     Removing the signing key later, after someone has signed in, behaves differently. See
+     "When Authentik is down or changed" below.
    - *Scopes:* the default `openid`, `profile` and `email` mappings. Authentik's default
      `profile` mapping includes the `groups` claim, which `TRAILOG_OIDC_REQUIRED_GROUP` reads.
    - *Subject mode:* decide before anyone signs in, because changing it later changes everyone's
@@ -100,6 +105,15 @@ The issuer is `https://<your authentik>/application/o/<application slug>/`, **wi
 slash**. It must match the `issuer` in
 `https://<your authentik>/application/o/<application slug>/.well-known/openid-configuration`
 exactly.
+
+The issuer must be an `https` URL. Plain `http` is refused at startup, except for `localhost`,
+`127.0.0.1` and `[::1]`, which only tests use.
+
+If Authentik sits behind a reverse proxy that terminates TLS, the proxy must send
+`X-Forwarded-Proto: https` to Authentik. Without that header, Authentik builds the URLs in its
+discovery document from the plain-HTTP request it receives, so they start with `http://`. The
+`issuer` there then does not match the configured one, and Trailog rejects the document. Open the
+discovery URL above in a browser and check that every URL in it starts with `https://`.
 
 ### In Trailog
 
@@ -135,9 +149,70 @@ file alone starts without them, with password sign-in only. Setting the issuer, 
 secret without the others is a startup error, not a silently disabled feature.
 
 The server container must reach the issuer URL, and trust its TLS certificate. A publicly
-trusted certificate (for example from Let's Encrypt) works as is. A private CA needs a truststore
-mounted into the container. Server startup does not contact Authentik, so the server starts even
-when Authentik is down. Sign-in attempts then answer `503 idp_unavailable` until it is back.
+trusted certificate (for example from Let's Encrypt) works as is. A private CA needs a truststore,
+as described next.
+
+### Authentik with a private CA
+
+Put the CA certificate (PEM) in `infra/local/`, which is gitignored, and build a PKCS12
+truststore from it with the `keytool` in the server's base image:
+
+```bash
+mkdir -p infra/local
+cp /path/to/home-ca.pem infra/local/home-ca.pem
+docker run --rm -v "$PWD/infra/local:/work" eclipse-temurin:17-jre-noble \
+  keytool -importcert -noprompt -alias home-ca -file /work/home-ca.pem \
+    -keystore /work/truststore.p12 -storetype PKCS12 -storepass changeit
+chmod 0444 infra/local/truststore.p12
+```
+
+The store password protects only the integrity of public certificates, not a secret, so the
+JDK's conventional `changeit` is fine. The file must be readable by UID 10001 inside the
+container, hence `0444`.
+
+Then write `infra/local/docker-compose.truststore.yml`:
+
+```yaml
+services:
+  server:
+    environment:
+      JAVA_TOOL_OPTIONS: >-
+        -Djavax.net.ssl.trustStore=/opt/trailog/truststore.p12
+        -Djavax.net.ssl.trustStoreType=PKCS12
+        -Djavax.net.ssl.trustStorePassword=changeit
+    volumes:
+      - ./local/truststore.p12:/opt/trailog/truststore.p12:ro
+```
+
+Compose resolves `./local/…` against the directory of the first file given, `infra/`. Add the file
+as a third layer:
+
+```bash
+docker compose -f infra/docker-compose.yml -f infra/docker-compose.oidc.yml \
+  -f infra/local/docker-compose.truststore.yml up -d --build
+```
+
+This truststore **replaces** the JDK's default list of public CAs. That is fine, because the
+identity provider is the only host Trailog connects to. The JVM prints
+`Picked up JAVA_TOOL_OPTIONS: …` at every start. That line is expected.
+
+### When Authentik is down or changed
+
+Server startup does not contact Authentik, so the server starts even when Authentik is down. The
+first sign-in attempt loads Authentik's discovery document, and the server keeps a copy of it:
+
+- **Before the first successful load,** sign-in attempts answer `503 idp_unavailable` until
+  Authentik is reachable. The server log says what failed.
+- **After that,** the server refreshes its copy every hour. If a refresh fails, the server keeps
+  using the old copy, without a time limit. So during an outage, the server does not answer
+  `503`. It sends people to Authentik, and their browsers show a connection error there.
+  Sign-in works again once Authentik is back. The server log has a warning at each failed
+  refresh.
+- **If the provider's signing key is removed** after the server has loaded the discovery
+  document, sign-ins come back to the app or the web page with `error=idp_error`, not `503`.
+  Set a signing key again, then restart the server
+  (`docker compose -f infra/docker-compose.yml restart server`) so it loads fresh discovery and
+  keys.
 
 ### Accounts
 
