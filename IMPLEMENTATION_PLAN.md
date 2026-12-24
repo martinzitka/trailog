@@ -621,7 +621,8 @@ Activities are effectively immutable once recorded. Exploit this.
 
 The protocol is ADR 0032. Raw data is write-once (a re-upload with the same content hash is a
 no-op, a different one is a 409), deletes purge and leave a tombstone, and a seq-ordered changes
-feed lets each device pull what changed elsewhere. The server side ships first; the phone follows.
+feed lets each device pull what changed elsewhere. The server side ships first; the phone follows
+(ADR 0034: bookkeeping tables, a five-step run, WorkManager scheduling).
 
 **Acceptance criteria**
 - [x] Sync DTOs, the content hash and validation in `:core`, shared by phone and server.
@@ -630,12 +631,15 @@ feed lets each device pull what changed elsewhere. The server side ships first; 
 - [x] Server: deletes purge points, samples, statistics and geometry; the tombstone stops a stale
       device from uploading the activity again.
 - [x] Server: cross-tenant tests for every sync endpoint, and the sync log-scrubbing test.
-- [ ] Phone: push finished activities, metadata edits and deletes; pull the changes feed and
+- [x] Phone: push finished activities, metadata edits and deletes; pull the changes feed and
       download activities it lacks, raw points included.
-- [ ] Phone: sync runs in the background with retry and backoff, never blocks recording, and works
+- [x] Phone: sync runs in the background with retry and backoff, never blocks recording, and works
       with no account at all (sync simply off).
-- [ ] Phone: a sync status the user can see, including a 409 conflict, which a correct client
+- [x] Phone: a sync status the user can see, including a 409 conflict, which a correct client
       never causes.
+- [ ] Phone sync verified on a device against a real server: background runs under Doze and OEM
+      battery management, a real TLS round trip, a second device pulling what the first pushed.
+      Not done: needs a device and the developer's server.
 
 **App sign-in (M3.3 B, ADR 0033)** — the app's half of M3.2's auth, which sync is built on:
 - [x] Server account screen in Settings: https-only server address, `/auth/methods`, password
