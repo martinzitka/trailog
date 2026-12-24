@@ -60,7 +60,7 @@ class CanonicalTest {
 
     @Test
     fun `the activity id is derived from the workout key and is stable`() {
-        // The whole basis of re-running the import: same key, same id, so a second run updates
+        // The whole basis of re-running the import: same key, same id, so a second run skips
         // rather than duplicating the whole history.
         val first = Canonical.activityIdFor("abc123")
         assertEquals(first, Canonical.activityIdFor("abc123"))

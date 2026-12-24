@@ -95,8 +95,9 @@ private fun printReport(report: ArchiveReport) {
         for ((id, count) in report.unmappedActivityIds.entries.sortedByDescending { it.value }) {
             println("    id %-8s %d workout(s)".format(id, count))
         }
-        println("  Add them to activity-types.tsv and re-run; ids are stable, so a re-import")
-        println("  updates those activities rather than duplicating them.")
+        println("  Add them to activity-types.tsv and re-run before importing. Importing skips")
+        println("  activities the app already holds, so it will not retype them: fix those on")
+        println("  the activity's detail screen, or delete them in the app and import again.")
     }
 }
 
@@ -545,5 +546,7 @@ private val USAGE = """
 
     The archive is a zip of GPX, the same shape the app's own export writes, so importing it
     and restoring a backup are the same operation. Activity ids are derived from the Sports
-    Tracker key, so re-running updates rather than duplicates.
+    Tracker key, so importing a rebuilt archive skips activities the app already holds rather
+    than duplicating them. It never updates them: correct an already-imported activity in the
+    app, or delete it there and import again.
 """.trimIndent()
