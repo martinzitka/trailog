@@ -27,6 +27,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.martinzitka.trailog.ui.account.AccountScreen
 import io.github.martinzitka.trailog.ui.account.AccountViewModel
+import io.github.martinzitka.trailog.ui.account.SyncStatusViewModel
 import io.github.martinzitka.trailog.ui.detail.ActivityDetailScreen
 import io.github.martinzitka.trailog.ui.detail.ActivityDetailViewModel
 import io.github.martinzitka.trailog.ui.detail.ActivityMapScreen
@@ -200,8 +201,12 @@ private fun TrailogNavigation() {
                 val accountViewModel: AccountViewModel = viewModel(
                     factory = AccountViewModel.factory(context),
                 )
+                val syncStatusViewModel: SyncStatusViewModel = viewModel(
+                    factory = SyncStatusViewModel.factory(context),
+                )
                 AccountScreen(
                     viewModel = accountViewModel,
+                    syncStatus = syncStatusViewModel,
                     onBack = { navController.popBackStack() },
                     modifier = Modifier.fillMaxSize(),
                 )

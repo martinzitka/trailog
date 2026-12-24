@@ -63,6 +63,12 @@ class FakeServer(val base: String = "https://trailog.example.org") {
     /** Called with each 401 the server sends to an authenticated route. */
     @Volatile var onUnauthorized: (() -> Unit)? = null
 
+    /**
+     * More authenticated routes, e.g. the sync API (FakeSyncServer). Reached only with the current
+     * access token, like `/me`; answers null for a path it does not serve.
+     */
+    @Volatile var routes: (suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData?)? = null
+
     val engine = MockEngine { request -> handle(request) }
 
     fun requestsTo(path: String) = synchronized(requests) { requests.filter { it.url.encodedPath == path } }
@@ -100,7 +106,16 @@ class FakeServer(val base: String = "https://trailog.example.org") {
                     json(account)
                 }
             }
-            else -> error(404, "not_found")
+            else -> {
+                val extra = routes ?: return error(404, "not_found")
+                if (request.headers[HttpHeaders.Authorization] != "Bearer $validAccess") {
+                    unauthorizedCount.incrementAndGet()
+                    onUnauthorized?.invoke()
+                    error(401, "unauthorized")
+                } else {
+                    extra(request) ?: error(404, "not_found")
+                }
+            }
         }
     }
 

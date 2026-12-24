@@ -18,6 +18,8 @@ import io.github.martinzitka.trailog.data.ActivityRepository
 import io.github.martinzitka.trailog.data.TrailogDatabase
 import io.github.martinzitka.trailog.data.toDomain
 import io.github.martinzitka.trailog.data.toEntity
+import io.github.martinzitka.trailog.sync.SyncRequester
+import io.github.martinzitka.trailog.sync.WorkManagerSync
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,11 @@ class AndroidRecordingEngine internal constructor(
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** Tells the user what recovery did. Tests pass a recording fake. */
     private val notifier: RecoveryNotifier = NotificationRecoveryNotifier(appContext),
+    /**
+     * Told when an activity is finalised, so sync uploads it (ADR 0034). Only scheduled: nothing
+     * here waits on the network, and an unfinished recording is never offered to sync.
+     */
+    private val syncRequester: SyncRequester = WorkManagerSync(appContext),
 ) : RecordingEngine {
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -185,6 +192,7 @@ class AndroidRecordingEngine internal constructor(
     private suspend fun clearFinalisedSession(activityId: String) {
         sessions.delete(activityId)
         repository.recompute(activityId)
+        syncRequester.requestSync()
     }
 
     override fun recoverResume() {
@@ -351,6 +359,7 @@ class AndroidRecordingEngine internal constructor(
                     sessions.delete(activityId)
                     // The activity still recorded points; fill its stats cache from them.
                     repository.recompute(activityId)
+                    syncRequester.requestSync()
                     report(RecoveryReport(persisted.activityId, decision, gap))
                     notifier.finalised(activityId, gap)
                 }

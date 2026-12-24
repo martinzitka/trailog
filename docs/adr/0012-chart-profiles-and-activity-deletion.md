@@ -4,7 +4,8 @@ Date: 2026-08-16
 
 ## Status
 
-Accepted
+Accepted. The deletion rule is clarified by ADR 0034: a delete the user made on another device,
+arriving through sync, is applied here too.
 
 ## Context
 

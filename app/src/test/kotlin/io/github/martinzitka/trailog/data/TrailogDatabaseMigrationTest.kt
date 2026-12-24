@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
  * Robolectric — so they run on CI without an emulator, and Room's own post-migration schema
  * validation still fires (an incorrect migration throws on open).
  *
- * Each case opens through the whole chain, so the 1 → 2 case also covers 1 → 5.
+ * Each case opens through the whole chain, so the 1 → 2 case also covers 1 → 6.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -181,6 +181,56 @@ class TrailogDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrate5To6_addsEmptySyncTables_andEveryActivityAwaitsUpload() = runTest {
+        createVersion5Database()
+
+        val db = Room.databaseBuilder(context, TrailogDatabase::class.java, dbName)
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
+        try {
+            // Nothing recorded is touched.
+            assertEquals(2, db.rawPointDao().countFor(RIDE))
+            assertEquals("Morning ride", db.activityDao().byId(RIDE)!!.name)
+
+            // The sync tables start empty: nothing was ever on a server, so everything awaits upload.
+            val sync = db.syncDao()
+            assertNull(sync.meta())
+            assertNull(sync.state(RIDE))
+            assertTrue(sync.unpushedTombstones().isEmpty())
+            assertEquals(listOf(RIDE), sync.idsToUpload())
+
+            // And the user-delete path now leaves a tombstone in the same transaction.
+            assertTrue(ActivityRepository(db) { 7_000L }.delete(RIDE))
+            assertEquals(7_000L, sync.tombstone(RIDE)!!.deletedAt)
+            assertEquals(0, db.rawPointDao().countFor(RIDE))
+        } finally {
+            db.close()
+        }
+    }
+
+    /** Builds the version-5 schema — version 4 plus the three accuracy columns on `raw_points`. */
+    private fun createVersion5Database() {
+        createVersion4Database()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(5) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+
+                    // Exactly what the 4 → 5 migration does.
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                        db.execSQL("ALTER TABLE `raw_points` ADD COLUMN `verticalAccuracy` REAL")
+                        db.execSQL("ALTER TABLE `raw_points` ADD COLUMN `speedAccuracy` REAL")
+                        db.execSQL("ALTER TABLE `raw_points` ADD COLUMN `bearingAccuracy` REAL")
+                    }
+                })
+                .build(),
+        )
+        helper.writableDatabase.close()
+        helper.close()
+    }
+
     /** Builds the exact M1.3 (version 1) schema and seeds two recorded activities. */
     private fun createVersion1Database() {
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -324,6 +374,7 @@ class TrailogDatabaseMigrationTest {
             TrailogDatabase.MIGRATION_2_3,
             TrailogDatabase.MIGRATION_3_4,
             TrailogDatabase.MIGRATION_4_5,
+            TrailogDatabase.MIGRATION_5_6,
         )
 
         // The version-1 tables exactly as Room generated them under M1.3, unchanged in v2.

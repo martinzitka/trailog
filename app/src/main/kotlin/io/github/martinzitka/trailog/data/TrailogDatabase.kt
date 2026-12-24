@@ -9,8 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * The app's Room database. Holds raw points (written on arrival), sensor samples (a stream of their
- * own, on the track's clock), the single recording session, activity metadata, and a derived
- * statistics cache. `PRAGMA synchronous = FULL` is set on open:
+ * own, on the track's clock), the single recording session, activity metadata, a derived
+ * statistics cache, and sync bookkeeping (ADR 0034). `PRAGMA synchronous = FULL` is set on open:
  * at 1 Hz the write volume is negligible and durability is the whole point (CLAUDE.md), so
  * recently committed fixes must survive power loss rather than sit in the WAL.
  *
@@ -25,8 +25,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ActivityEntity::class,
         ActivityStatsEntity::class,
         SensorSampleEntity::class,
+        SyncTombstoneEntity::class,
+        ActivitySyncEntity::class,
+        SyncMetaEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class TrailogDatabase : RoomDatabase() {
@@ -36,6 +39,7 @@ abstract class TrailogDatabase : RoomDatabase() {
     abstract fun activityDao(): ActivityDao
     abstract fun activityStatsDao(): ActivityStatsDao
     abstract fun sensorSampleDao(): SensorSampleDao
+    abstract fun syncDao(): SyncDao
 
     companion object {
         @Volatile
@@ -136,6 +140,38 @@ abstract class TrailogDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Migration 5 → 6: the sync bookkeeping tables (ADR 0034) — local tombstones, per-activity
+         * sync state and the single meta row. Purely additive: no existing table is touched, so
+         * every raw point, sample and activity survives as it was.
+         *
+         * Nothing is backfilled. An activity with no sync row is one the server has not
+         * acknowledged, which is the truth for everything recorded before sync existed; the first
+         * sync after signing in uploads it. Deletes made before this version left no tombstone,
+         * and none is needed: those activities were never on a server.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sync_tombstones` (" +
+                        "`activityId` TEXT NOT NULL, `deletedAt` INTEGER NOT NULL, " +
+                        "`pushed` INTEGER NOT NULL, PRIMARY KEY(`activityId`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `activity_sync` (" +
+                        "`activityId` TEXT NOT NULL, `status` TEXT NOT NULL, `contentHash` TEXT, " +
+                        "`serverSeq` INTEGER, `syncedUpdatedAt` INTEGER, `errorCode` TEXT, " +
+                        "`changedAt` INTEGER NOT NULL, PRIMARY KEY(`activityId`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sync_meta` (" +
+                        "`id` INTEGER NOT NULL, `server` TEXT, `accountId` TEXT, `cursor` TEXT, " +
+                        "`lastSuccessAt` INTEGER, `lastAttemptAt` INTEGER, `lastError` TEXT, " +
+                        "PRIMARY KEY(`id`))",
+                )
+            }
+        }
+
         fun get(context: Context): TrailogDatabase =
             instance ?: synchronized(this) {
                 instance ?: build(context.applicationContext).also { instance = it }
@@ -143,7 +179,7 @@ abstract class TrailogDatabase : RoomDatabase() {
 
         private fun build(context: Context): TrailogDatabase =
             Room.databaseBuilder(context, TrailogDatabase::class.java, "trailog.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         // Durability beats throughput at 1 Hz (CLAUDE.md).

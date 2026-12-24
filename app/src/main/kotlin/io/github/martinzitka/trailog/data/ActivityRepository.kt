@@ -6,6 +6,7 @@ import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.SensorSample
 import io.github.martinzitka.trailog.core.stats.Statistics
+import io.github.martinzitka.trailog.sync.SyncRequester
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -27,15 +28,27 @@ class ActivityRepository(
     private val stats: ActivityStatsDao,
     private val sessions: RecordingSessionDao,
     private val samples: SensorSampleDao,
+    private val sync: SyncDao,
+    private val syncRequester: SyncRequester,
     private val now: () -> Long,
     private val inTransaction: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
-    constructor(db: TrailogDatabase, now: () -> Long = { System.currentTimeMillis() }) : this(
+    /**
+     * @param syncRequester told after every local change sync should send: an edit, a delete, an
+     *   import. The app passes WorkManager; tests and the paths sync itself uses pass nothing.
+     */
+    constructor(
+        db: TrailogDatabase,
+        syncRequester: SyncRequester = SyncRequester.NONE,
+        now: () -> Long = { System.currentTimeMillis() },
+    ) : this(
         activities = db.activityDao(),
         points = db.rawPointDao(),
         stats = db.activityStatsDao(),
         sessions = db.recordingSessionDao(),
         samples = db.sensorSampleDao(),
+        sync = db.syncDao(),
+        syncRequester = syncRequester,
         now = now,
         inTransaction = { block -> db.withTransaction(block) },
     )
@@ -72,7 +85,12 @@ class ActivityRepository(
     /**
      * Edit an activity's user-owned metadata. These three fields plus visibility are the *only*
      * mutable parts of an activity (CLAUDE.md's sync model); `updatedAt` is stamped here because
-     * it is the last-write-wins tie-breaker the future sync protocol resolves on.
+     * it is the last-write-wins clock sync resolves on (ADR 0032).
+     *
+     * The stamp is the current time, or one millisecond past the stored `updatedAt` if that is
+     * later — which happens when sync applied an edit from a device whose clock runs ahead. An edit
+     * made here is always newer than what this phone already holds, or it would silently lose to
+     * it under last-write-wins.
      *
      * Nothing derived is touched: the type feeds the moving-time threshold, so the cached stats
      * are now stale, and [recompute] is called to rebuild them from the raw points rather than
@@ -84,14 +102,16 @@ class ActivityRepository(
         notes: String?,
         type: ActivityType,
     ) {
+        val previous = activities.byId(activityId)?.updatedAt ?: Long.MIN_VALUE
         activities.updateMetadata(
             id = activityId,
             name = name,
             notes = notes?.takeIf { it.isNotBlank() },
             type = type.name,
-            updatedAt = now(),
+            updatedAt = maxOf(now(), previous + 1),
         )
         recompute(activityId)
+        syncRequester.requestSync()
     }
 
     /**
@@ -111,18 +131,50 @@ class ActivityRepository(
      * user had already thrown away. Deleting a recording that is *in progress* is a separate
      * matter and is not defended against here: the running service still holds the session in
      * memory and its next heartbeat writes the row back.
+     *
+     * The same transaction writes a sync tombstone (ADR 0034), so the delete reaches the server
+     * and every other device whether or not the user is signed in right now. It holds only the id
+     * and the time.
      */
     suspend fun delete(activityId: String): Boolean {
         if (activities.byId(activityId) == null) return false
         inTransaction {
-            // Stats and sensor samples cascade from the activity row's foreign key; points have
-            // no FK and go first, so no window exists where the activity is gone but its
-            // coordinates remain.
-            points.deleteFor(activityId)
-            sessions.delete(activityId)
-            activities.delete(activityId)
+            deleteRows(activityId)
+            sync.upsertTombstone(SyncTombstoneEntity(activityId, deletedAt = now(), pushed = false))
         }
+        syncRequester.requestSync()
         return true
+    }
+
+    /**
+     * Apply a delete the user made **on another device**, which sync learned of from the server:
+     * a tombstone in the changes feed, or a 410 answering an upload. Removes exactly what [delete]
+     * removes, raw points included, but writes no tombstone of its own — the server already has
+     * one — and marks any local one as acknowledged.
+     *
+     * This is still an explicit user delete, made elsewhere (ADR 0012, amended by ADR 0034). It is
+     * the only other way raw points are ever removed, and it refuses an activity with a recording
+     * session row: a recording in progress or interrupted is never deleted from under the user.
+     * Returns true if the activity was deleted. Meant to run inside the caller's transaction.
+     */
+    suspend fun deleteDeletedElsewhere(activityId: String): Boolean {
+        if (sessions.active()?.activityId == activityId) return false
+        val existed = activities.byId(activityId) != null
+        inTransaction {
+            deleteRows(activityId)
+            if (sync.tombstone(activityId) != null) sync.markTombstonePushed(activityId)
+        }
+        return existed
+    }
+
+    private suspend fun deleteRows(activityId: String) {
+        // Stats and sensor samples cascade from the activity row's foreign key; points have
+        // no FK and go first, so no window exists where the activity is gone but its
+        // coordinates remain. The sync row has no FK either (ADR 0034).
+        points.deleteFor(activityId)
+        sessions.delete(activityId)
+        activities.delete(activityId)
+        sync.deleteState(activityId)
     }
 
     /**
@@ -223,7 +275,90 @@ class ActivityRepository(
                 ).toEntity(id, at),
             )
         }
+        syncRequester.requestSync()
         return true
+    }
+
+    /**
+     * Write an activity downloaded from the server (ADR 0034): metadata, every raw point and every
+     * sensor sample **in the order the server sent them**, and statistics computed here from those
+     * points. Returns false and touches nothing when the id is already present.
+     *
+     * Like [importActivity], one transaction, and additive only. Differences: `updatedAt` is the
+     * metadata's own last-write-wins time, not now, so this phone does not claim an edit it never
+     * made; and points are inserted in the given order, so reading them back in stored order
+     * yields what the server hashed. `recordedAt` on each point is the time of the download: it is
+     * when this row was written on this phone, which is what the column means.
+     *
+     * Times are stored as epoch milliseconds, as everywhere in this database. A fix recorded by
+     * Android carries nothing finer, so nothing is lost in practice.
+     */
+    suspend fun insertDownloaded(
+        id: String,
+        type: ActivityType,
+        name: String,
+        notes: String?,
+        startTime: Long,
+        updatedAt: Long,
+        points: List<RawPoint>,
+        incoming: List<SensorSample>,
+    ): Boolean {
+        if (exists(id)) return false
+        val at = now()
+        inTransaction {
+            activities.upsert(
+                ActivityEntity(
+                    id = id,
+                    type = type.name,
+                    name = name,
+                    notes = notes?.takeIf { it.isNotBlank() },
+                    startTime = startTime,
+                    createdAt = at,
+                    updatedAt = updatedAt,
+                ),
+            )
+            this.points.insertAll(points.map { it.toEntity(id, recordedAt = at) })
+            if (incoming.isNotEmpty()) samples.insertAll(incoming.map { it.toEntity(id) })
+            stats.upsert(
+                Statistics.compute(
+                    Activity(id = UUID.fromString(id), type = type, name = name, points = points, samples = incoming),
+                ).toEntity(id, at),
+            )
+        }
+        return true
+    }
+
+    /**
+     * Apply metadata that won last-write-wins elsewhere, keeping its own `updatedAt` rather than
+     * stamping a new one — this is not an edit made on this phone. Recomputes the statistics when
+     * the type changed, because the moving-time threshold depends on it. Requests no sync.
+     */
+    suspend fun applySyncedMetadata(
+        activityId: String,
+        name: String,
+        notes: String?,
+        type: ActivityType,
+        updatedAt: Long,
+    ) {
+        val before = activities.byId(activityId) ?: return
+        activities.updateMetadata(
+            id = activityId,
+            name = name,
+            notes = notes?.takeIf { it.isNotBlank() },
+            type = type.name,
+            updatedAt = updatedAt,
+        )
+        if (before.type != type.name) recompute(activityId)
+    }
+
+    /**
+     * An activity's raw data exactly as stored, in stored order, for upload and hashing — not
+     * time order (see [RawPointDao.pointsInStoredOrder]). Null if there is no such activity.
+     */
+    suspend fun loadForUpload(activityId: String): Pair<List<RawPoint>, List<SensorSample>>? {
+        if (activities.byId(activityId) == null) return null
+        return points.pointsInStoredOrder(activityId).map { it.toDomain() } to
+            samples.samplesInStoredOrder(activityId).mapNotNull { it.toDomainOrNull() }
     }
 
     /**

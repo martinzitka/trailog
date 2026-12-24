@@ -60,6 +60,8 @@ fun AccountScreen(
     viewModel: AccountViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The sync status shown while signed in (ADR 0034); none in tests that do not need it. */
+    syncStatus: SyncStatusViewModel? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val password by viewModel.password.collectAsStateWithLifecycle()
@@ -118,7 +120,9 @@ fun AccountScreen(
                     }
                 }
 
-                is AccountUiState.SignedIn -> SignedIn(s, viewModel::signOut)
+                is AccountUiState.SignedIn -> SignedIn(s, viewModel::signOut) {
+                    syncStatus?.let { SyncStatusSection(it) }
+                }
             }
         }
     }
@@ -211,7 +215,7 @@ private fun ColumnScope.ChooseMethod(state: AccountUiState.ChooseMethod, passwor
 }
 
 @Composable
-private fun SignedIn(state: AccountUiState.SignedIn, onSignOut: () -> Unit) {
+private fun SignedIn(state: AccountUiState.SignedIn, onSignOut: () -> Unit, sync: @Composable () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -226,6 +230,7 @@ private fun SignedIn(state: AccountUiState.SignedIn, onSignOut: () -> Unit) {
         }
     }
     Body(stringResource(R.string.account_signed_in_note))
+    sync()
     OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.account_sign_out))
     }
