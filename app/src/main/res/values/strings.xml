@@ -405,4 +405,73 @@
     <!-- Map sources. Attribution is a licence condition, not decoration — see ADR 0015. -->
     <string name="map_source_self_hosted">Self-hosted OpenStreetMap</string>
     <string name="map_attribution_osm">© OpenStreetMap contributors</string>
+
+    <!-- Server account: signing in to the user's own Trailog server (ADR 0033). -->
+    <string name="settings_group_account">Server account</string>
+    <string name="account_entry_label">Server account</string>
+    <string name="account_entry_body">Sign in to your own Trailog server. Optional — everything
+        on this phone works without it.</string>
+    <string name="account_title">Server account</string>
+    <string name="account_back">Back to settings</string>
+    <string name="account_loading">Reading the account…</string>
+    <string name="account_intro">Trailog works fully without an account. Signing in connects
+        this phone to a Trailog server you run yourself, and to no one else.</string>
+    <string name="account_server_label">Server address</string>
+    <string name="account_server_hint">https://trailog.example.org</string>
+    <string name="account_continue">Continue</string>
+    <string name="account_checking">Contacting %1$s…</string>
+    <string name="account_server_empty">Enter the address of your Trailog server.</string>
+    <string name="account_server_not_https">Only https:// addresses are accepted. Sign-in sends
+        credentials that anyone could read over plain http, so the server must use TLS.</string>
+    <string name="account_server_malformed">That isn’t a server address. It should look like
+        https://trailog.example.org.</string>
+    <string name="account_server_no_methods">That server doesn’t offer any way to sign in.</string>
+    <string name="account_server_label_value">Server: %1$s</string>
+    <string name="account_change_server">Change</string>
+    <string name="account_username">Username</string>
+    <string name="account_password">Password</string>
+    <string name="account_sign_in">Sign in</string>
+    <string name="account_signing_in">Signing in…</string>
+    <string name="account_sign_in_with">Sign in with %1$s</string>
+    <string name="account_or">or</string>
+    <string name="account_browser_waiting">Finish signing in in the browser. You’ll come back here
+        when it’s done.</string>
+    <string name="account_browser_completing">Signing in…</string>
+    <string name="account_cancel">Cancel</string>
+    <string name="account_signed_in_as">Signed in as %1$s</string>
+    <string name="account_signed_in_detail">%1$s on %2$s</string>
+    <string name="account_signed_in_note">Recording, history and export work the same whether or
+        not you are signed in.</string>
+    <string name="account_sign_out">Sign out</string>
+    <string name="account_dismiss">Dismiss</string>
+    <string name="account_notice_session_ended">Your session on the server ended — it was signed
+        out elsewhere or not used for a long time. Sign in again to reconnect.</string>
+
+    <!-- Server account errors. Each names what to do next. -->
+    <string name="account_error_network">Couldn’t reach the server. Check the address and your
+        connection.</string>
+    <string name="account_error_certificate">This phone doesn’t trust the server’s certificate.
+        Trailog needs a publicly trusted certificate, such as one from Let’s Encrypt.</string>
+    <string name="account_error_not_trailog">Something answered at that address, but not a Trailog
+        server. Check the address.</string>
+    <string name="account_error_credentials">Wrong username or password.</string>
+    <string name="account_error_password_disabled">This server doesn’t allow password sign-in.</string>
+    <string name="account_error_rate_limited">Too many attempts. Wait a minute and try again.</string>
+    <string name="account_error_grant">The sign-in expired before it could be completed. Try
+        again.</string>
+    <string name="account_error_server">The server had a problem (error %1$d). Try again
+        later.</string>
+    <string name="account_error_refused">The server refused the request (error %1$d).</string>
+    <string name="account_error_storage">This phone couldn’t store the sign-in securely, so it
+        wasn’t kept. Try again.</string>
+    <string name="account_error_signed_out">You’re signed out.</string>
+    <string name="account_error_browser_denied">Sign-in was cancelled at the identity
+        provider.</string>
+    <string name="account_error_browser_not_in_group">Your identity-provider account isn’t allowed
+        to use this server. Ask its administrator.</string>
+    <string name="account_error_browser_disabled">This Trailog account is disabled.</string>
+    <string name="account_error_browser_expired">The sign-in took too long. Try again.</string>
+    <string name="account_error_no_browser">No web browser is installed to sign in with.</string>
+    <string name="account_error_browser">Signing in through the identity provider didn’t
+        work. Try again.</string>
 </resources>

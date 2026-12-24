@@ -167,6 +167,24 @@ class SettingsScreenTest {
         assertTrue(opened)
     }
 
+    @Test fun `the server account row opens sign-in`() {
+        var opened = false
+        composeRule.setContent {
+            TrailogTheme {
+                SettingsScreen(
+                    viewModel(), exportViewModel(), importViewModel(),
+                    onOpenMapData = {}, onOpenAccount = { opened = true },
+                )
+            }
+        }
+
+        // Says it is optional: signing in must never read as a requirement (local-first).
+        composeRule.onNodeWithText("works without it", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sign in to your own Trailog server", substring = true).performScrollTo().performClick()
+
+        assertTrue(opened)
+    }
+
     // ---- the data group ----
 
     @Test fun `the data group offers an export of the whole history`() {
