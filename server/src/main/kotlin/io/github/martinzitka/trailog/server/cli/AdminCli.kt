@@ -7,6 +7,7 @@ import io.github.martinzitka.trailog.server.auth.Secrets
 import io.github.martinzitka.trailog.server.auth.User
 import io.github.martinzitka.trailog.server.auth.UserRepository
 import io.github.martinzitka.trailog.server.auth.UsernameTakenException
+import io.github.martinzitka.trailog.server.config.OidcConfig
 import io.github.martinzitka.trailog.server.db.transaction
 import java.io.PrintStream
 import java.sql.Connection
@@ -44,6 +45,7 @@ class AdminCli(
                 is Command.CreateInvite -> createInvite(command)
                 is Command.DisableUser -> disableUser(command)
                 is Command.EnableUser -> enableUser(command)
+                is Command.LinkIdentity -> linkIdentity(command)
                 Command.Serve, Command.Help -> throw IllegalArgumentException("not an admin command: $command")
             }
             EXIT_OK
@@ -117,6 +119,39 @@ class AdminCli(
         out.println("'${user.username}' enabled.")
     }
 
+    private fun linkIdentity(c: Command.LinkIdentity) {
+        if (!OidcConfig.isIssuer(c.issuer)) throw CliException("the issuer must be an https URL, exactly as TRAILOG_OIDC_ISSUER")
+        if (c.subject.isBlank() || c.subject.length > MAX_SUBJECT) {
+            throw CliException("the subject must be 1 to $MAX_SUBJECT characters")
+        }
+        val user = existing(c.username)
+        val linkedTo = dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO user_identities (user_id, issuer, subject, created_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT (issuer, subject) DO NOTHING
+                """.trimIndent(),
+            ).use { st ->
+                st.setObject(1, user.id)
+                st.setString(2, c.issuer)
+                st.setString(3, c.subject)
+                st.setTimestamp(4, Timestamp.from(clock.instant()))
+                st.executeUpdate()
+            }
+            conn.prepareStatement(
+                "SELECT u.username FROM user_identities i JOIN users u ON u.id = i.user_id WHERE i.issuer = ? AND i.subject = ?",
+            ).use { st ->
+                st.setString(1, c.issuer)
+                st.setString(2, c.subject)
+                st.executeQuery().use { rs -> rs.next(); rs.getString(1) }
+            }
+        }
+        if (!linkedTo.equals(user.username, ignoreCase = true)) {
+            throw CliException("that identity is already linked to '$linkedTo'")
+        }
+        out.println("'${user.username}' can now sign in through the identity provider as subject ${c.subject}.")
+    }
+
     private fun existing(username: String): User =
         users.findByUsername(username) ?: throw CliException("no user named '$username'")
 
@@ -176,5 +211,8 @@ class AdminCli(
         /** 128 bits, as ADR 0029 specifies for invite codes. */
         private const val INVITE_BYTES = 16
         private const val MAX_DISPLAY_NAME = 128
+
+        /** OIDC Core 1.0, section 2: `sub` is at most 255 ASCII characters. */
+        private const val MAX_SUBJECT = 255
     }
 }

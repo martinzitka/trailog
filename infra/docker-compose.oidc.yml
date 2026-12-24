@@ -1,0 +1,26 @@
+# Optional: sign-in through an OpenID Connect identity provider such as Authentik (ADR 0030).
+# Layer it over the base file:
+#
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.oidc.yml up -d --build
+#
+# Needs TRAILOG_OIDC_ISSUER and TRAILOG_OIDC_CLIENT_ID in infra/.env and the client secret in
+# infra/secrets/oidc_client_secret. infra/README.md ("Sign in with Authentik") has the steps.
+# Without this file the stack runs with password sign-in only and contacts no identity provider.
+
+services:
+  server:
+    environment:
+      # Exactly as the provider publishes it, trailing slash included.
+      TRAILOG_OIDC_ISSUER: ${TRAILOG_OIDC_ISSUER:?set TRAILOG_OIDC_ISSUER in infra/.env}
+      TRAILOG_OIDC_CLIENT_ID: ${TRAILOG_OIDC_CLIENT_ID:?set TRAILOG_OIDC_CLIENT_ID in infra/.env}
+      TRAILOG_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      # Empty values mean "not set": no group required, the default label and scopes.
+      TRAILOG_OIDC_REQUIRED_GROUP: ${TRAILOG_OIDC_REQUIRED_GROUP:-}
+      TRAILOG_OIDC_DISPLAY_NAME: ${TRAILOG_OIDC_DISPLAY_NAME:-}
+      TRAILOG_OIDC_SCOPES: ${TRAILOG_OIDC_SCOPES:-}
+    secrets:
+      - oidc_client_secret
+
+secrets:
+  oidc_client_secret:
+    file: ./secrets/oidc_client_secret

@@ -28,6 +28,14 @@ enum class ClientType(val db: String) {
     }
 }
 
+/** How a session was established. */
+enum class SessionMethod(val db: String) {
+    PASSWORD("password"),
+
+    /** Through the OpenID Connect identity provider (ADR 0030). */
+    OIDC("oidc"),
+}
+
 enum class RevokeReason(val db: String) {
     LOGOUT("logout"),
     REVOKED("revoked"),
@@ -74,23 +82,30 @@ sealed interface RotationResult {
  */
 class SessionStore(private val dataSource: DataSource) {
 
-    fun create(userId: UUID, clientType: ClientType, userAgent: String?, now: Instant): NewSession =
+    fun create(
+        userId: UUID,
+        clientType: ClientType,
+        userAgent: String?,
+        now: Instant,
+        method: SessionMethod = SessionMethod.PASSWORD,
+    ): NewSession =
         dataSource.transaction { c ->
             val sessionId = UUID.randomUUID()
             val expiresAt = now.plus(AuthLimits.SESSION_ABSOLUTE)
             c.prepareStatement(
                 """
                 INSERT INTO auth_sessions (id, user_id, client_type, method, user_agent, created_at, last_used_at, expires_at)
-                VALUES (?, ?, ?, 'password', ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { st ->
                 st.setObject(1, sessionId)
                 st.setObject(2, userId)
                 st.setString(3, clientType.db)
-                st.setString(4, normaliseUserAgent(userAgent))
-                st.setTimestamp(5, Timestamp.from(now))
+                st.setString(4, method.db)
+                st.setString(5, normaliseUserAgent(userAgent))
                 st.setTimestamp(6, Timestamp.from(now))
-                st.setTimestamp(7, Timestamp.from(expiresAt))
+                st.setTimestamp(7, Timestamp.from(now))
+                st.setTimestamp(8, Timestamp.from(expiresAt))
                 st.executeUpdate()
             }
             val token = insertToken(c, sessionId, userId, now, minOf(now.plus(AuthLimits.REFRESH_IDLE), expiresAt))

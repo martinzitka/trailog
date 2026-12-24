@@ -2,6 +2,7 @@ package io.github.martinzitka.trailog.server.support
 
 import io.github.martinzitka.trailog.server.auth.Secrets
 import io.github.martinzitka.trailog.server.config.AuthConfig
+import io.github.martinzitka.trailog.server.config.OidcConfig
 import io.github.martinzitka.trailog.server.config.ServerConfig
 import io.github.martinzitka.trailog.server.trailog
 import io.ktor.server.testing.ApplicationTestBuilder
@@ -14,8 +15,8 @@ const val TEST_PUBLIC_URL = "https://trailog.test"
 /** A JWT key made fresh for this test run: nothing secret-looking is checked in. */
 val testJwtSecret: ByteArray = Secrets.token(48).toByteArray(Charsets.UTF_8)
 
-fun testAuthConfig(passwordLogin: Boolean = true): AuthConfig =
-    AuthConfig(jwtSecret = testJwtSecret, publicUrl = TEST_PUBLIC_URL, passwordLogin = passwordLogin)
+fun testAuthConfig(passwordLogin: Boolean = true, oidc: OidcConfig? = null): AuthConfig =
+    AuthConfig(jwtSecret = testJwtSecret, publicUrl = TEST_PUBLIC_URL, passwordLogin = passwordLogin, oidc = oidc)
 
 fun testConfig(
     corsOrigins: List<String> = emptyList(),

@@ -26,6 +26,7 @@ flyway = "11.20.3"
 logback = "1.5.38"
 testcontainers = "1.21.4"
 bouncycastle = "1.87"
+nimbusOidc = "11.39.1"
 
 [libraries]
 # --- :core (pure Kotlin/JVM) ---
@@ -59,6 +60,10 @@ ktor-server-auth-jwt = { module = "io.ktor:ktor-server-auth-jwt", version.ref = 
 ktor-server-rate-limit = { module = "io.ktor:ktor-server-rate-limit", version.ref = "ktor" }
 # Argon2id (ADR 0029). Pure Java, no native code.
 bouncycastle-prov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+# OpenID Connect relying party (ADR 0030): discovery, the token request, ID token validation
+# against the issuer's JWKS. Apache 2.0; brings nimbus-jose-jwt. Talks only to the issuer the
+# operator configures, and to nothing at all unless one is configured.
+nimbus-oauth2-oidc-sdk = { module = "com.nimbusds:oauth2-oidc-sdk", version.ref = "nimbusOidc" }
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
 postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
 hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }

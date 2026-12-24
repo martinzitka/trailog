@@ -6,6 +6,9 @@
 # credentials: without that file the stack does not start.
 #
 # The server listens on 127.0.0.1 only. Public exposure, TLS and a reverse proxy come in M3.5.
+#
+# Sign-in through an identity provider (Authentik) is an optional overlay:
+# docker-compose.oidc.yml. Without it, no identity provider is configured or contacted.
 
 name: trailog
 

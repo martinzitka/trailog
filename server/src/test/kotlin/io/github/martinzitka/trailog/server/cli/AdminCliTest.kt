@@ -193,6 +193,43 @@ class AdminCliTest {
     }
 
     @Test
+    fun `link-identity links a provider subject to an existing user, once`() {
+        val n = name()
+        assertEquals(0, cli().run(Command.CreateUser(n, noPassword = true)))
+        val user = assertNotNull(users.findByUsername(n))
+        val issuer = "https://auth.example/application/o/trailog/"
+        val subject = "sub-" + UUID.randomUUID()
+
+        assertEquals(0, cli().run(Command.LinkIdentity(n, issuer, subject)))
+        assertEquals(
+            user.id,
+            db.connection.use { c ->
+                c.prepareStatement("SELECT user_id FROM user_identities WHERE issuer = ? AND subject = ?").use { st ->
+                    st.setString(1, issuer)
+                    st.setString(2, subject)
+                    st.executeQuery().use { rs -> rs.next(); rs.getObject(1, UUID::class.java) }
+                }
+            },
+        )
+        // Linking it again to the same user is harmless; to someone else, refused.
+        assertEquals(0, cli().run(Command.LinkIdentity(n, issuer, subject)))
+        val other = name()
+        assertEquals(0, cli().run(Command.CreateUser(other, noPassword = true)))
+        assertEquals(1, cli().run(Command.LinkIdentity(other, issuer, subject)))
+        assertTrue("already linked to '$n'" in stderr.toString(), output)
+    }
+
+    @Test
+    fun `link-identity checks its arguments`() {
+        val n = name()
+        assertEquals(0, cli().run(Command.CreateUser(n, noPassword = true)))
+        assertEquals(1, cli().run(Command.LinkIdentity(n, "http://auth.example/", "s")))
+        assertEquals(1, cli().run(Command.LinkIdentity(n, "https://auth.example/", " ")))
+        assertEquals(1, cli().run(Command.LinkIdentity(n, "https://auth.example/", "s".repeat(256))))
+        assertEquals(1, cli().run(Command.LinkIdentity(name(), "https://auth.example/", "s")))
+    }
+
+    @Test
     fun `serve and help are not admin commands`() {
         assertFailsWith<IllegalArgumentException> { cli().run(Command.Serve) }
     }

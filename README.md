@@ -137,6 +137,7 @@ docker compose -f infra/docker-compose.yml exec server /opt/trailog/bin/server c
 | `create-invite [--days <1-30>]` | Prints a single-use invite code (7 days by default). Only its hash is stored, so it is shown once. |
 | `disable-user --username <name>` | Blocks sign-in and signs the user out everywhere. |
 | `enable-user --username <name>` | Allows a disabled user to sign in again. |
+| `link-identity --username <name> --issuer <url> --subject <sub>` | Lets an identity-provider (Authentik) account sign in as this existing user. See [infra/README.md](infra/README.md#sign-in-with-authentik). |
 | `help` | Prints the usage text. |
 
 Passwords are never given as arguments. In a terminal the command asks twice without echoing;
