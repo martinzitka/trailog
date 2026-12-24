@@ -606,8 +606,8 @@ Follow the security standards section of `CLAUDE.md`.
 - [x] Tests that specifically attempt cross-tenant access and assert failure, for every
       endpoint.
 - [x] Test asserting refresh token reuse invalidates the session family.
-- [ ] Test that records log output during a sync and asserts no coordinate appears in it. **Moved to M3.3**: there
-      is no sync yet. M3.2 ships the log-capture harness and log-scrubbing tests for auth.
+- [x] Test that records log output during a sync and asserts no coordinate appears in it. Moved to M3.3,
+      which ships it as `SyncLogScrubbingTest` over every sync endpoint and its error paths.
 
 ### M3.3 Sync
 Activities are effectively immutable once recorded. Exploit this.
@@ -618,6 +618,24 @@ Activities are effectively immutable once recorded. Exploit this.
   `updated_at` is sufficient. **Do not build CRDTs.**
 - Deletes are tombstones so they propagate.
 - Uploads idempotent and resumable; interrupting mid-sync is safe.
+
+The protocol is ADR 0032. Raw data is write-once (a re-upload with the same content hash is a
+no-op, a different one is a 409), deletes purge and leave a tombstone, and a seq-ordered changes
+feed lets each device pull what changed elsewhere. The server side ships first; the phone follows.
+
+**Acceptance criteria**
+- [x] Sync DTOs, the content hash and validation in `:core`, shared by phone and server.
+- [x] Server: `PUT`/`GET`/`PATCH`/`DELETE /api/v1/activities/{id}` and `GET /api/v1/sync/changes`,
+      tenant-scoped, idempotent, one transaction per upload, gzip accepted, 64 MiB body limit.
+- [x] Server: deletes purge points, samples, statistics and geometry; the tombstone stops a stale
+      device from uploading the activity again.
+- [x] Server: cross-tenant tests for every sync endpoint, and the sync log-scrubbing test.
+- [ ] Phone: push finished activities, metadata edits and deletes; pull the changes feed and
+      download activities it lacks, raw points included.
+- [ ] Phone: sync runs in the background with retry and backoff, never blocks recording, and works
+      with no account at all (sync simply off).
+- [ ] Phone: a sync status the user can see, including a 409 conflict, which a correct client
+      never causes.
 
 ### M3.4 Import, export, backfill
 - Server-side import of GPX, TCX and FIT via `:core`. Now straightforward — the server
