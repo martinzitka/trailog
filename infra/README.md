@@ -13,15 +13,19 @@ Map tiles are separate: see [`tiles/README.md`](tiles/README.md).
 
 Requires Docker with Compose v2. Commands below run from the repository root.
 
-## 1. Create the database password
+## 1. Create the secrets
 
-There is no default password. Without this file the stack does not start.
+There is no default password and no default signing key. Without these files the stack does not
+start.
 
 ```bash
 openssl rand -base64 32 > infra/secrets/db_password
-chmod 0444 infra/secrets/db_password
+openssl rand -base64 48 > infra/secrets/jwt_secret
+chmod 0444 infra/secrets/db_password infra/secrets/jwt_secret
 chmod 0700 infra/secrets
 ```
+
+`jwt_secret` signs access tokens. Replacing it signs every user out, nothing worse.
 
 Everything in `infra/secrets/` except its README is gitignored. Check that `git status` never
 lists a file there.

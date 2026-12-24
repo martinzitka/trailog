@@ -66,11 +66,17 @@ fun Application.installHttp(config: ServerConfig) {
             allowMethod(HttpMethod.Delete)
             allowHeader(HttpHeaders.Authorization)
             allowHeader(HttpHeaders.ContentType)
+            // Required on the cookie-authenticated auth routes (ADR 0029, CSRF).
+            allowHeader("X-Trailog-Client")
             allowCredentials = true
         }
     }
 
     install(StatusPages) {
+        // RateLimit answers 429 with an empty body; give it the same shape as every other error.
+        status(HttpStatusCode.TooManyRequests) { call, status ->
+            call.respond(status, ErrorBody("rate_limited"))
+        }
         exception<BadRequestException> { call, _ ->
             call.respond(HttpStatusCode.BadRequest, ErrorBody("bad_request"))
         }

@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.server.config
 
+import io.github.martinzitka.trailog.server.auth.Secrets
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -12,6 +13,8 @@ class ServerConfigTest {
         "TRAILOG_DB_URL" to "jdbc:postgresql://db/trailog",
         "TRAILOG_DB_USER" to "trailog",
         "TRAILOG_DB_PASSWORD" to "s3cret-value",
+        "TRAILOG_JWT_SECRET" to Secrets.token(32),
+        "TRAILOG_PUBLIC_URL" to "https://trailog.example",
     )
 
     @Test
@@ -57,5 +60,13 @@ class ServerConfigTest {
         assertFailsWith<IllegalArgumentException> {
             ServerConfig.fromEnvironment(minimal + ("TRAILOG_PORT" to "99999"))
         }
+    }
+
+    @Test
+    fun `database settings alone need only the database variables`() {
+        val db = DatabaseConfig.fromEnvironment(minimal)
+        assertEquals(ServerConfig.fromEnvironment(minimal).database, db)
+        assertEquals(10, db.maxPoolSize)
+        assertFailsWith<IllegalArgumentException> { DatabaseConfig.fromEnvironment(minimal - "TRAILOG_DB_URL") }
     }
 }

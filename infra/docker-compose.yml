@@ -44,10 +44,18 @@ services:
       TRAILOG_DB_URL: jdbc:postgresql://db:5432/trailog
       TRAILOG_DB_USER: trailog
       TRAILOG_DB_PASSWORD_FILE: /run/secrets/db_password
+      # Signs access tokens. At least 32 bytes; rotating it signs everyone out.
+      TRAILOG_JWT_SECRET_FILE: /run/secrets/jwt_secret
+      # The origin clients reach the server at, e.g. https://trailog.example.org. It is the
+      # tokens' issuer and audience, so changing it signs everyone out.
+      TRAILOG_PUBLIC_URL: ${TRAILOG_PUBLIC_URL:-http://127.0.0.1:8080}
+      # true or false. Turn password sign-in off once an identity provider is in use.
+      TRAILOG_PASSWORD_LOGIN: ${TRAILOG_PASSWORD_LOGIN:-true}
       # Exact browser origins allowed to call the API, comma-separated. Empty: none.
       TRAILOG_CORS_ORIGINS: ${TRAILOG_CORS_ORIGINS:-}
     secrets:
       - db_password
+      - jwt_secret
     ports:
       # Loopback only, so the server is not reachable from the network until it sits behind
       # a TLS-terminating reverse proxy (M3.5).
@@ -61,6 +69,8 @@ services:
 secrets:
   db_password:
     file: ./secrets/db_password
+  jwt_secret:
+    file: ./secrets/jwt_secret
 
 volumes:
   db-data:
