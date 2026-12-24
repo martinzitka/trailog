@@ -1,0 +1,66 @@
+# Trailog: the server and its PostgreSQL + PostGIS database.
+#
+#   docker compose -f infra/docker-compose.yml up -d --build
+#
+# Create infra/secrets/db_password first. infra/README.md has the steps. There are no default
+# credentials: without that file the stack does not start.
+#
+# The server listens on 127.0.0.1 only. Public exposure, TLS and a reverse proxy come in M3.5.
+
+name: trailog
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: trailog
+      POSTGRES_DB: trailog
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # No ports: the database is reachable only from the server, on the compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username=trailog --dbname=trailog"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: trailog-server:local
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TRAILOG_DB_URL: jdbc:postgresql://db:5432/trailog
+      TRAILOG_DB_USER: trailog
+      TRAILOG_DB_PASSWORD_FILE: /run/secrets/db_password
+      # Exact browser origins allowed to call the API, comma-separated. Empty: none.
+      TRAILOG_CORS_ORIGINS: ${TRAILOG_CORS_ORIGINS:-}
+    secrets:
+      - db_password
+    ports:
+      # Loopback only, so the server is not reachable from the network until it sits behind
+      # a TLS-terminating reverse proxy (M3.5).
+      - "127.0.0.1:${TRAILOG_HTTP_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  db_password:
+    file: ./secrets/db_password
+
+volumes:
+  db-data:

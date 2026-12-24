@@ -47,3 +47,10 @@ tools/sports-tracker-export/out/
 # Session tokens, wherever someone parks one.
 *.token
 sports-tracker-token*
+
+# Docker secrets for infra/docker-compose.yml. Only the README in that directory is committed.
+infra/secrets/*
+!infra/secrets/README.md
+
+# Local Compose overrides. infra/.env.example is the committed template.
+infra/.env

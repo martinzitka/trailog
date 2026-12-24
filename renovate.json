@@ -16,6 +16,25 @@
       "description": "Group GitHub Actions bumps.",
       "matchManagers": ["github-actions"],
       "groupName": "github actions"
+    },
+    {
+      "description": "Group base-image bumps for server/Dockerfile and infra/docker-compose.yml (the dockerfile and docker-compose managers are on by default).",
+      "matchManagers": ["dockerfile", "docker-compose"],
+      "groupName": "docker images"
+    },
+    {
+      "description": "A PostgreSQL major upgrade needs a dump and restore of the data volume, so it is never an automatic PR. PostGIS follows the same rule.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgis/postgis"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The JDK major is fixed by jvmToolchain(17) in the build; it moves with the build, not on its own.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["eclipse-temurin"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ],
   "gradle": {

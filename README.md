@@ -18,14 +18,17 @@ recording spike has been removed — the app is now real code with application i
 |---|---|---|
 | `:core` | Pure Kotlin/JVM. Domain models, geodesy, IDs, statistics, GPX parsing. Zero Android/Ktor. | — |
 | `:app`  | Android app: Compose UI, Room, the recording foreground service. | `:core` |
+| `:server` | Ktor backend on PostgreSQL + PostGIS: sync, backup, analysis, web viewing. | `:core` |
+| `:tools:importer` | JVM CLI that turns a Sports Tracker export into a Trailog archive. | `:core` |
 
-`:server` and `:tools:importer` arrive at M3 and M2. See
+See
 [`docs/adr/`](docs/adr) for architecture decisions.
 
 ## Prerequisites
 
 - JDK 17
 - Android SDK: platform 35, build-tools 35 (for `:app`)
+- A running Docker daemon (for `:server`'s tests, which use a real PostGIS via Testcontainers)
 - A `local.properties` at the repo root with `sdk.dir=<your Android SDK path>` (gitignored)
 
 ## Build & test
@@ -40,6 +43,21 @@ recording spike has been removed — the app is now real code with application i
 The debug build carries `applicationIdSuffix = ".debug"` so it coexists with a future
 release build on one device — the developer's real rides can live in the release build while
 experimental debug builds are installed alongside.
+
+## Run the server
+
+The server and its PostgreSQL + PostGIS database run under Docker Compose. Create the database
+password first; there is no default:
+
+```bash
+openssl rand -base64 32 > infra/secrets/db_password
+docker compose -f infra/docker-compose.yml up -d --build
+curl http://127.0.0.1:8080/health   # {"status":"ok"}
+```
+
+It listens on `127.0.0.1` only. See [`infra/README.md`](infra/README.md) for file permissions,
+logs, and what is not covered yet (TLS, reverse proxy and backups come in M3.5). Building the
+server image needs no Android SDK.
 
 ## Install on a device
 

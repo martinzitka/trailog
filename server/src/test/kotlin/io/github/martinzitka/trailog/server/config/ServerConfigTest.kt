@@ -1,0 +1,61 @@
+package io.github.martinzitka.trailog.server.config
+
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+
+class ServerConfigTest {
+    private val minimal = mapOf(
+        "TRAILOG_DB_URL" to "jdbc:postgresql://db/trailog",
+        "TRAILOG_DB_USER" to "trailog",
+        "TRAILOG_DB_PASSWORD" to "s3cret-value",
+    )
+
+    @Test
+    fun `defaults apply to everything but the database`() {
+        val config = ServerConfig.fromEnvironment(minimal)
+        assertEquals(8080, config.port)
+        assertEquals("0.0.0.0", config.host)
+        assertEquals(emptyList(), config.corsOrigins)
+    }
+
+    @Test
+    fun `a missing database password is an error, not a default`() {
+        assertFailsWith<IllegalArgumentException> {
+            ServerConfig.fromEnvironment(minimal - "TRAILOG_DB_PASSWORD")
+        }
+    }
+
+    @Test
+    fun `a value can come from a file, for Docker secrets`(@TempDir dir: File) {
+        val secret = File(dir, "pw").apply { writeText("from-file\n") }
+        val env = minimal - "TRAILOG_DB_PASSWORD" + ("TRAILOG_DB_PASSWORD_FILE" to secret.path)
+        assertEquals("from-file", ServerConfig.fromEnvironment(env).database.password)
+    }
+
+    @Test
+    fun `the password never appears in toString`() {
+        assertFalse("s3cret-value" in ServerConfig.fromEnvironment(minimal).toString())
+    }
+
+    @Test
+    fun `cors origins are parsed and validated`() {
+        val config = ServerConfig.fromEnvironment(
+            minimal + ("TRAILOG_CORS_ORIGINS" to "https://a.example, http://b.example:5173"),
+        )
+        assertEquals(listOf("https://a.example", "http://b.example:5173"), config.corsOrigins)
+        assertFailsWith<IllegalArgumentException> {
+            ServerConfig.fromEnvironment(minimal + ("TRAILOG_CORS_ORIGINS" to "*"))
+        }
+    }
+
+    @Test
+    fun `a bad port is rejected`() {
+        assertFailsWith<IllegalArgumentException> {
+            ServerConfig.fromEnvironment(minimal + ("TRAILOG_PORT" to "99999"))
+        }
+    }
+}
