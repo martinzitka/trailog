@@ -53,14 +53,24 @@ fast and badly.
 - [ ] At least one in an area with poor or no mobile signal.
 - [ ] No gaps in the point stream longer than 30 seconds.
 - [ ] Service survives device idle and survives switching to other apps.
-- [ ] Force-killing the app mid-recording loses no more than the last few seconds.
-- [ ] Rebooting the device mid-recording loses no points recorded before the reboot, and
+- [x] Force-killing the app mid-recording loses no more than the last few seconds.
+- [x] Rebooting the device mid-recording loses no points recorded before the reboot, and
       the app can start a location foreground service from a `BOOT_COMPLETED` receiver
       with `ACCESS_BACKGROUND_LOCATION` granted. **Verify this specifically** — it is the
       one part of the durability requirement that could turn out to be blocked by the
       platform on the developer's Android version.
 - [ ] Exported GPX opens correctly in a third-party tool and the track looks right.
 - [ ] Battery drain over a 2-hour recording measured and written down.
+
+> **Status 2026-12-24 — the kill and reboot criteria pass; the ride criteria are open.** Run over
+> adb on the developer's phone (Android 15, no barometer) with the M1 implementation, phone on a
+> windowsill. Force-stop, crash, `kill -9` and reboot each lost no point recorded before the
+> interruption. After a reboot, `BOOT_COMPLETED` arrived about a minute after the first unlock and
+> the receiver started the location foreground service; fixes flowed. Android logs "Foreground
+> service started from background can not have location/camera/microphone access" at that
+> moment, yet location works, because "Allow all the time" is granted. Still open, and only
+> possible outdoors: the two 2-hour rides, poor signal, the 30-second gap check, device idle over
+> a long recording, battery drain, and the exported GPX of a real ride in a third-party tool.
 
 **If this fails:** do not proceed. Diagnose first. Fallbacks in order: tune location
 request parameters; move work off the main thread; strip the service to its leanest form.
@@ -144,16 +154,36 @@ Verified against a real device, using this kill matrix. For each: all points rec
 before the interruption survive, the session is recovered per policy, and a new segment
 begins.
 
-- [ ] `adb shell am force-stop <pkg>` — user-style kill
-- [ ] `adb shell am crash <pkg>` — uncaught exception
-- [ ] `adb shell kill -9 <pid>` — hard process kill
-- [ ] `adb reboot` — device restart with an activity in progress
-- [ ] Swiping the app from recents does **not** stop recording
+- [x] `adb shell am force-stop <pkg>` — user-style kill
+- [x] `adb shell am crash <pkg>` — uncaught exception
+- [x] `adb shell kill -9 <pid>` — hard process kill
+- [x] `adb reboot` — device restart with an activity in progress
+- [x] Swiping the app from recents does **not** stop recording
 - [ ] Battery drained to shutdown mid-activity, then recharged and booted (do this once,
       manually; it cannot be automated)
 - [ ] All M0 acceptance criteria pass against the real implementation.
-- [ ] Each of the three gap-length recovery branches exercised and behaving as specified.
+- [x] Each of the three gap-length recovery branches exercised and behaving as specified.
 - [ ] Instrumented test covers state machine transitions including recovery.
+
+> **Status 2026-12-24 — the kill matrix passes on the developer's phone.** Every interruption
+> kept all earlier points and resumed into a new segment. Force-stop resumes on the next app
+> open; after a crash or `kill -9` the system restarted the `START_STICKY` service after 1–4 s;
+> swiping from recents did not interrupt the point stream. The 15 min – 3 h and over-3 h
+> branches were exercised by shifting the session's timestamps back in the debug database: the
+> first prompted and waited (Resume from the notification opened a new segment and dismissed
+> it), the second finalised and notified. Open: the battery-death test, the M0 ride criteria,
+> and the instrumented state-machine test.
+>
+> Two findings from the same session, with the phone standing still:
+> - **Elevation gain from GPS altitude convergence.** Right after a cold fix, GPS altitude
+>   climbed about 70 m over three minutes before settling. On a phone without a barometer all
+>   of it counted as gain (70 m gain, 0 m loss on a stationary recording). The elevation
+>   pipeline needs to discount altitude while it converges. **`raw_points` does not store
+>   Android's vertical accuracy** (`Location.getVerticalAccuracyMeters`), so the filter has
+>   nothing to judge it by, and the raw point is not stored exactly as the OS delivered it.
+>   Add the column before M3.3 fixes the sync format of a raw point.
+> - **Stationary drift.** 156 m distance and about a minute of moving time in 48 minutes on a
+>   windowsill. Part of the open moving-time accuracy work (M2.2).
 
 ### M1.4 Persistence
 - Room schema: `activities`, `raw_points` (carrying a segment index), `recording_sessions`,
@@ -178,19 +208,19 @@ it.
 States: permissions missing, permissions partial, ready, recording, paused, saving,
 interrupted-session-found.
 
-- [ ] From a cold start, recording begins in at most two taps; the activity type defaults
+- [x] From a cold start, recording begins in at most two taps; the activity type defaults
       to the last one used.
-- [ ] Live display updates at least once per second: elapsed time, moving time, distance,
+- [x] Live display updates at least once per second: elapsed time, moving time, distance,
       current speed, elevation gain.
 - [ ] Map shows the live trace and follows position; the user can pan away and re-centre.
-- [ ] Stop requires confirmation. An accidental stop loses a ride.
-- [ ] Recording continues correctly across rotation, backgrounding, and process death.
+- [x] Stop requires confirmation. An accidental stop loses a ride.
+- [x] Recording continues correctly across rotation, backgrounding, and process death.
 - [ ] The permissions-missing state names exactly what is missing and deep-links to the
       correct system settings page, and explains that "Allow all the time" is what makes
       recovery after a phone restart possible.
-- [ ] An interrupted activity is surfaced clearly on next open, showing the gap length and
+- [x] An interrupted activity is surfaced clearly on next open, showing the gap length and
       what was done about it.
-- [ ] A battery-optimisation warning appears when the app is not exempted, with a way to
+- [x] A battery-optimisation warning appears when the app is not exempted, with a way to
       fix it.
 - [ ] Screen-on behaviour while recording matches the documented decision.
 
@@ -573,10 +603,11 @@ Do not start until M1 is done. Design the sync protocol from what the phone actu
 Follow the security standards section of `CLAUDE.md`.
 
 **Acceptance criteria**
-- [ ] Tests that specifically attempt cross-tenant access and assert failure, for every
+- [x] Tests that specifically attempt cross-tenant access and assert failure, for every
       endpoint.
-- [ ] Test asserting refresh token reuse invalidates the session family.
-- [ ] Test that records log output during a sync and asserts no coordinate appears in it.
+- [x] Test asserting refresh token reuse invalidates the session family.
+- [ ] Test that records log output during a sync and asserts no coordinate appears in it. **Moved to M3.3**: there
+      is no sync yet. M3.2 ships the log-capture harness and log-scrubbing tests for auth.
 
 ### M3.3 Sync
 Activities are effectively immutable once recorded. Exploit this.
