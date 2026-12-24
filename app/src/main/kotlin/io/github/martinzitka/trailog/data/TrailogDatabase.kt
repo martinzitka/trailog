@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ActivityStatsEntity::class,
         SensorSampleEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class TrailogDatabase : RoomDatabase() {
@@ -122,6 +122,20 @@ abstract class TrailogDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Migration 4 → 5: three nullable columns on `raw_points` for the OS's error estimates of
+         * altitude, speed and bearing (ADR 0031). Purely additive: every existing fix keeps every
+         * value it had and reads the new columns as null, which is the truth — they were never
+         * recorded. Nothing derived changes, so no statistics cache is invalidated.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `raw_points` ADD COLUMN `verticalAccuracy` REAL")
+                db.execSQL("ALTER TABLE `raw_points` ADD COLUMN `speedAccuracy` REAL")
+                db.execSQL("ALTER TABLE `raw_points` ADD COLUMN `bearingAccuracy` REAL")
+            }
+        }
+
         fun get(context: Context): TrailogDatabase =
             instance ?: synchronized(this) {
                 instance ?: build(context.applicationContext).also { instance = it }
@@ -129,7 +143,7 @@ abstract class TrailogDatabase : RoomDatabase() {
 
         private fun build(context: Context): TrailogDatabase =
             Room.databaseBuilder(context, TrailogDatabase::class.java, "trailog.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         // Durability beats throughput at 1 Hz (CLAUDE.md).

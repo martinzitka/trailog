@@ -32,7 +32,8 @@ import kotlin.math.roundToLong
  * being silently welded into one continuous line (CLAUDE.md).
  *
  * **Lossless for Trailog's own data.** GPX core carries only lat/lon/ele/time, but a raw fix
- * also has accuracy, speed, bearing and pressure. Those are written under a Trailog extension
+ * also has accuracy, speed, bearing, pressure and the accuracy estimates of altitude, speed and
+ * bearing. Those are written under a Trailog extension
  * namespace ([TRAILOG_NS]) so a phone-recorded activity round-trips through GPX without losing
  * a field, while remaining valid GPX that any other tool reads by ignoring the extensions. See
  * `docs/adr/0005-gpx-extensions.md`. The reader is deliberately tolerant: a plain GPX from
@@ -205,6 +206,9 @@ object Gpx {
         private var speed: Double? = null
         private var bearing: Double? = null
         private var pressure: Double? = null
+        private var verticalAccuracy: Double? = null
+        private var speedAccuracy: Double? = null
+        private var bearingAccuracy: Double? = null
 
         private val text = StringBuilder()
 
@@ -235,6 +239,7 @@ object Gpx {
                     lon = requiredAttr(attributes, "lon")
                     ele = null; time = null
                     accuracy = null; speed = null; bearing = null; pressure = null
+                    verticalAccuracy = null; speedAccuracy = null; bearingAccuracy = null
                     pointSensors = LinkedHashMap()
                 }
 
@@ -314,6 +319,9 @@ object Gpx {
                 "speed" -> if (inPoint) speed = parseDouble(value)
                 "bearing", "course" -> if (inPoint) bearing = parseDouble(value)
                 "pressure" -> if (inPoint) pressure = parseDouble(value)
+                "verticalAccuracy" -> if (inPoint) verticalAccuracy = parseDouble(value)
+                "speedAccuracy" -> if (inPoint) speedAccuracy = parseDouble(value)
+                "bearingAccuracy" -> if (inPoint) bearingAccuracy = parseDouble(value)
 
                 "trkpt" -> {
                     val t = time ?: fail("<trkpt> is missing <time>")
@@ -328,6 +336,9 @@ object Gpx {
                             bearing = bearing,
                             pressure = pressure,
                             segmentIndex = segmentIndex,
+                            verticalAccuracy = verticalAccuracy,
+                            speedAccuracy = speedAccuracy,
+                            bearingAccuracy = bearingAccuracy,
                         ),
                     )
                     // A per-point reading has no timestamp of its own, so it takes the fix's.
@@ -540,13 +551,17 @@ object Gpx {
         }
 
         // Trailog extensions — only emitted for fields that are actually present.
-        val hasTrailog = p.accuracy != null || p.speed != null || p.bearing != null || p.pressure != null
+        val hasTrailog = p.accuracy != null || p.speed != null || p.bearing != null || p.pressure != null ||
+            p.verticalAccuracy != null || p.speedAccuracy != null || p.bearingAccuracy != null
         if (hasTrailog || nearby.isNotEmpty()) {
             nl(sb, 4); sb.append("<extensions>")
             ext(sb, "accuracy", p.accuracy)
             ext(sb, "speed", p.speed)
             ext(sb, "bearing", p.bearing)
             ext(sb, "pressure", p.pressure)
+            ext(sb, "verticalAccuracy", p.verticalAccuracy)
+            ext(sb, "speedAccuracy", p.speedAccuracy)
+            ext(sb, "bearingAccuracy", p.bearingAccuracy)
             writeGarminSensors(sb, nearby)
             nl(sb, 4); sb.append("</extensions>")
         }

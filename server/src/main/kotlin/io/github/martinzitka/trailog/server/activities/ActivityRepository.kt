@@ -100,7 +100,8 @@ class ActivityRepository(private val dataSource: DataSource) {
         }
         val points = c.prepareStatement(
             """
-            SELECT time, latitude, longitude, altitude, accuracy, speed, bearing, pressure, segment_index
+            SELECT time, latitude, longitude, altitude, accuracy, speed, bearing, pressure, segment_index,
+                   vertical_accuracy, speed_accuracy, bearing_accuracy
             FROM raw_points WHERE user_id = ? AND activity_id = ? ORDER BY ordinal
             """.trimIndent(),
         ).use { st ->
@@ -120,6 +121,9 @@ class ActivityRepository(private val dataSource: DataSource) {
                                 bearing = rs.getNullableDouble("bearing"),
                                 pressure = rs.getNullableDouble("pressure"),
                                 segmentIndex = rs.getInt("segment_index"),
+                                verticalAccuracy = rs.getNullableDouble("vertical_accuracy"),
+                                speedAccuracy = rs.getNullableDouble("speed_accuracy"),
+                                bearingAccuracy = rs.getNullableDouble("bearing_accuracy"),
                             ),
                         )
                     }
@@ -265,8 +269,9 @@ class ActivityRepository(private val dataSource: DataSource) {
         c.prepareStatement(
             """
             INSERT INTO raw_points (user_id, activity_id, ordinal, segment_index, time, latitude,
-                                    longitude, altitude, accuracy, speed, bearing, pressure)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    longitude, altitude, accuracy, speed, bearing, pressure,
+                                    vertical_accuracy, speed_accuracy, bearing_accuracy)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use { st ->
             activity.points.forEachIndexed { ordinal, p ->
@@ -282,6 +287,9 @@ class ActivityRepository(private val dataSource: DataSource) {
                 st.setNullableDouble(10, p.speed)
                 st.setNullableDouble(11, p.bearing)
                 st.setNullableDouble(12, p.pressure)
+                st.setNullableDouble(13, p.verticalAccuracy)
+                st.setNullableDouble(14, p.speedAccuracy)
+                st.setNullableDouble(15, p.bearingAccuracy)
                 st.addBatch()
             }
             st.executeBatch()

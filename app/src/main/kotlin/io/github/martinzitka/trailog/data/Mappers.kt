@@ -30,6 +30,9 @@ fun RawPointEntity.toDomain(): RawPoint =
         bearing = bearing,
         pressure = pressure,
         segmentIndex = segmentIndex,
+        verticalAccuracy = verticalAccuracy,
+        speedAccuracy = speedAccuracy,
+        bearingAccuracy = bearingAccuracy,
     )
 
 fun RawPoint.toEntity(activityId: String, recordedAt: Long): RawPointEntity =
@@ -45,6 +48,9 @@ fun RawPoint.toEntity(activityId: String, recordedAt: Long): RawPointEntity =
         speed = speed,
         bearing = bearing,
         pressure = pressure,
+        verticalAccuracy = verticalAccuracy,
+        speedAccuracy = speedAccuracy,
+        bearingAccuracy = bearingAccuracy,
     )
 
 /**

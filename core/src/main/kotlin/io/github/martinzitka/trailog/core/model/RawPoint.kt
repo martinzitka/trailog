@@ -21,6 +21,12 @@ import kotlinx.datetime.Instant
  * @property segmentIndex which segment of the activity this fix belongs to. A gap (crash,
  *   kill, reboot, signal blackout) ends one segment and begins the next. Statistics never
  *   interpolate across a segment boundary.
+ * @property verticalAccuracy the OS's estimate of the altitude error in metres (one standard
+ *   deviation on Android), or null if unreported. GPS altitude is much noisier than position,
+ *   and right after a cold fix it can drift by tens of metres, so filters need this separately
+ *   from [accuracy] (ADR 0031).
+ * @property speedAccuracy the OS's estimate of the speed error in metres per second, or null.
+ * @property bearingAccuracy the OS's estimate of the bearing error in degrees, or null.
  */
 data class RawPoint(
     val latitude: Double,
@@ -32,4 +38,7 @@ data class RawPoint(
     val bearing: Double? = null,
     val pressure: Double? = null,
     val segmentIndex: Int = 0,
+    val verticalAccuracy: Double? = null,
+    val speedAccuracy: Double? = null,
+    val bearingAccuracy: Double? = null,
 )
