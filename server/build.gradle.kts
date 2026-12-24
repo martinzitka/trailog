@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.ktor.server.auth.jwt)
     implementation(libs.ktor.server.rate.limit)
     implementation(libs.bouncycastle.prov)
+    implementation(libs.nimbus.oauth2.oidc.sdk)
 
     implementation(libs.postgresql)
     implementation(libs.hikari)

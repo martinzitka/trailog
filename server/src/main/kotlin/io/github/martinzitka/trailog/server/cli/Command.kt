@@ -26,6 +26,12 @@ sealed interface Command {
 
     data class EnableUser(val username: String) : Command
 
+    /**
+     * Links an identity-provider account (issuer + subject) to an existing user, so that signing
+     * in through the provider reaches that account instead of creating a new one (ADR 0030).
+     */
+    data class LinkIdentity(val username: String, val issuer: String, val subject: String) : Command
+
     companion object {
         const val DEFAULT_INVITE_DAYS = 7
         const val MAX_INVITE_DAYS = 30
@@ -59,6 +65,9 @@ val USAGE: String = """
           Block sign-in and sign the user out everywhere.
       enable-user --username <name>
           Allow a disabled user to sign in again.
+      link-identity --username <name> --issuer <url> --subject <sub>
+          Let an identity-provider account sign in as this existing user. The issuer must be
+          exactly TRAILOG_OIDC_ISSUER; the subject is the provider's 'sub' for that person.
       help
           Show this text.
 
@@ -95,6 +104,11 @@ fun parse(args: List<String>): Parsed {
                     .also(options::done)
                 "enable-user" -> Command.EnableUser(options.value("--username", required = true)!!)
                     .also(options::done)
+                "link-identity" -> Command.LinkIdentity(
+                    username = options.value("--username", required = true)!!,
+                    issuer = options.value("--issuer", required = true)!!,
+                    subject = options.value("--subject", required = true)!!,
+                ).also(options::done)
                 else -> throw UsageException("unknown command: $name")
             },
         )
@@ -116,7 +130,7 @@ private sealed interface OptionsResult {
 }
 
 /** Options that take a value. Anything else starting with `--` is a flag. */
-private val VALUED = setOf("--username", "--display-name", "--days")
+private val VALUED = setOf("--username", "--display-name", "--days", "--issuer", "--subject")
 
 private fun parseOptions(args: List<String>): OptionsResult {
     val values = mutableMapOf<String, String>()

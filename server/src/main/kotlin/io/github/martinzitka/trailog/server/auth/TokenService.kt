@@ -50,8 +50,13 @@ class TokenService(
                 .acceptLeeway(0) as JWTVerifier.BaseVerification
             ).build(clock)
 
-    fun startSession(userId: UUID, clientType: ClientType, userAgent: String?): Tokens {
-        val session = sessions.create(userId, clientType, userAgent, clock.instant())
+    fun startSession(
+        userId: UUID,
+        clientType: ClientType,
+        userAgent: String?,
+        method: SessionMethod = SessionMethod.PASSWORD,
+    ): Tokens {
+        val session = sessions.create(userId, clientType, userAgent, clock.instant(), method)
         return Tokens(accessToken(userId, session.sessionId), session.refreshToken, session.sessionId)
     }
 

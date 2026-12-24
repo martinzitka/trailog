@@ -40,11 +40,16 @@ class CommandTest {
         assertEquals(Command.CreateInvite(7), ok("create-invite"))
         assertEquals(Command.CreateInvite(1), ok("create-invite", "--days", "1"))
         assertEquals(Command.CreateInvite(30), ok("create-invite", "--days=30"))
+        assertEquals(
+            Command.LinkIdentity("bob", "https://auth.example/application/o/trailog/", "abc"),
+            ok("link-identity", "--subject", "abc", "--username", "bob", "--issuer=https://auth.example/application/o/trailog/"),
+        )
+        assertEquals("--subject is required", error("link-identity", "--username", "bob", "--issuer", "https://a.example/"))
     }
 
     @Test
     fun `a required username is required`() {
-        for (command in listOf("create-user", "set-password", "disable-user", "enable-user")) {
+        for (command in listOf("create-user", "set-password", "disable-user", "enable-user", "link-identity")) {
             assertEquals("--username is required", error(command))
         }
     }
@@ -75,7 +80,7 @@ class CommandTest {
 
     @Test
     fun `usage names every command`() {
-        for (name in listOf("serve", "create-user", "set-password", "create-invite", "disable-user", "enable-user", "help")) {
+        for (name in listOf("serve", "create-user", "set-password", "create-invite", "disable-user", "enable-user", "link-identity", "help")) {
             assertTrue(name in USAGE, name)
         }
     }

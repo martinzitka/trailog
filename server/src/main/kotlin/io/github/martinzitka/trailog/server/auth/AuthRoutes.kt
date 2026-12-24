@@ -1,5 +1,7 @@
 package io.github.martinzitka.trailog.server.auth
 
+import io.github.martinzitka.trailog.server.auth.oidc.OidcLogin
+import io.github.martinzitka.trailog.server.auth.oidc.oidcRoutes
 import io.github.martinzitka.trailog.server.config.ServerConfig
 import io.github.martinzitka.trailog.server.http.ErrorBody
 import io.ktor.http.HttpHeaders
@@ -19,6 +21,9 @@ import io.ktor.server.routing.route
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.Clock
 import java.time.Duration
 
@@ -85,7 +90,8 @@ const val CLIENT_HEADER = "X-Trailog-Client"
  * Password sign-in, registration and password change exist only when
  * `TRAILOG_PASSWORD_LOGIN` is on; otherwise those routes are not registered at all and answer
  * 404 like any unknown path. Refresh, logout, sessions and `/me` always exist, because sessions
- * will also come from the identity provider.
+ * also come from the identity provider. The `/auth/oidc/` routes exist only when [oidc] is
+ * configured (ADR 0030).
  */
 fun Route.authRoutes(
     config: ServerConfig,
@@ -95,24 +101,32 @@ fun Route.authRoutes(
     users: UserRepository,
     invites: InviteRepository,
     clock: Clock,
+    oidc: OidcLogin? = null,
 ) {
-    val webOrigins = (config.corsOrigins + config.auth.publicUrl).toSet()
+    val webOrigins = webOrigins(config)
 
-    suspend fun ApplicationCall.respondTokens(t: Tokens, clientType: ClientType, status: HttpStatusCode = HttpStatusCode.OK) {
-        when (clientType) {
-            ClientType.MOBILE ->
-                respond(status, TokenResponse(t.accessToken, t.refreshToken.value, t.expiresIn))
-            ClientType.WEB -> {
-                val maxAge = Duration.between(clock.instant(), t.refreshToken.expiresAt).seconds.coerceAtLeast(0)
-                response.header(HttpHeaders.SetCookie, refreshCookie(t.refreshToken.value, maxAge))
-                respond(status, TokenResponse(t.accessToken, null, t.expiresIn))
-            }
-        }
-    }
+    suspend fun ApplicationCall.respondTokens(t: Tokens, clientType: ClientType, status: HttpStatusCode = HttpStatusCode.OK) =
+        respondTokens(t, clientType, clock, status)
 
     route("/api/v1") {
         rateLimit(AUTH_RATE_LIMIT) {
             route("/auth") {
+                // Unauthenticated: tells a client which sign-in buttons to show.
+                get("/methods") {
+                    call.respond(
+                        buildJsonObject {
+                            put("password", config.auth.passwordLogin)
+                            if (oidc == null) {
+                                put("oidc", JsonNull)
+                            } else {
+                                put("oidc", buildJsonObject { put("displayName", oidc.displayName) })
+                            }
+                        },
+                    )
+                }
+
+                if (oidc != null) oidcRoutes(oidc, tokens, clock)
+
                 if (config.auth.passwordLogin) {
                     post("/login") {
                         val body = call.receive<LoginRequest>()
@@ -335,6 +349,30 @@ private suspend fun ApplicationCall.refreshChannel(webOrigins: Set<String>): Ref
         return null
     }
     return RefreshChannel(ClientType.MOBILE, token)
+}
+
+/** The browser origins the web client may run on: the CORS allowlist and the server's own. */
+internal fun webOrigins(config: ServerConfig): Set<String> = (config.corsOrigins + config.auth.publicUrl).toSet()
+
+/**
+ * A successful sign-in's response: mobile gets both tokens in the body; web gets the access token
+ * in the body and the refresh token as the `__Host-` cookie.
+ */
+internal suspend fun ApplicationCall.respondTokens(
+    t: Tokens,
+    clientType: ClientType,
+    clock: Clock,
+    status: HttpStatusCode = HttpStatusCode.OK,
+) {
+    when (clientType) {
+        ClientType.MOBILE ->
+            respond(status, TokenResponse(t.accessToken, t.refreshToken.value, t.expiresIn))
+        ClientType.WEB -> {
+            val maxAge = Duration.between(clock.instant(), t.refreshToken.expiresAt).seconds.coerceAtLeast(0)
+            response.header(HttpHeaders.SetCookie, refreshCookie(t.refreshToken.value, maxAge))
+            respond(status, TokenResponse(t.accessToken, null, t.expiresIn))
+        }
+    }
 }
 
 /** `Set-Cookie` for the refresh token; an empty [value] with [maxAge] 0 clears it. */
