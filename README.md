@@ -44,6 +44,33 @@ The debug build carries `applicationIdSuffix = ".debug"` so it coexists with a f
 release build on one device — the developer's real rides can live in the release build while
 experimental debug builds are installed alongside.
 
+### Dependency verification
+
+Every artifact the build downloads is checked against a sha256 in
+`gradle/verification-metadata.xml`, and a missing or mismatching one fails the build
+([ADR 0035](docs/adr/0035-gradle-dependency-verification.md)). After changing a dependency or
+plugin version in `gradle/libs.versions.toml` (or a build script), or when a Renovate PR fails CI
+with "Dependency verification failed", regenerate the file, from the repo root, with Docker
+running (Git Bash on Windows):
+
+```bash
+bash gradle/verification/update-metadata.sh
+git diff gradle/verification-metadata.xml   # review: only the versions you changed should move
+```
+
+The script empties the checksum list (keeping the trust rules at the top), runs the full build
+here with `--write-verification-metadata sha256`, then runs
+`gradle/verification/linux-metadata.sh`, which repeats the build in a Linux container to add
+the entries CI needs: aapt2 ships one jar per OS, and a cold dependency cache fetches a few
+files a warm one skips. Expect it to take a while: two full builds.
+
+Then commit the metadata with the version change. The diff is the list of new artifacts the build
+will now run, which is worth a look; an entry for a group or artifact you did not expect is the
+thing this exists to catch.
+
+If Gradle prints "Dependency verification failed" without a version change, do not regenerate:
+an artifact changed under a version already pinned. Find out why first.
+
 ## Run the server
 
 The server and its PostgreSQL + PostGIS database run under Docker Compose. Create the database
