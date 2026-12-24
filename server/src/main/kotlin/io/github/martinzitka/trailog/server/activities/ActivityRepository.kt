@@ -8,6 +8,11 @@ import io.github.martinzitka.trailog.core.model.SensorSample
 import io.github.martinzitka.trailog.core.model.SensorType
 import io.github.martinzitka.trailog.core.stats.ActivityStats
 import io.github.martinzitka.trailog.core.stats.Statistics
+import io.github.martinzitka.trailog.core.sync.ActivityMetadata
+import io.github.martinzitka.trailog.core.sync.ContentHash
+import io.github.martinzitka.trailog.core.sync.SyncActivity
+import io.github.martinzitka.trailog.core.sync.SyncLimits
+import io.github.martinzitka.trailog.core.sync.Visibility
 import io.github.martinzitka.trailog.server.db.codePointLength
 import io.github.martinzitka.trailog.server.db.getInstant
 import io.github.martinzitka.trailog.server.db.getNullableDouble
@@ -18,6 +23,7 @@ import io.github.martinzitka.trailog.server.db.setUuid
 import io.github.martinzitka.trailog.server.db.transaction
 import kotlinx.datetime.Instant
 import java.sql.Connection
+import java.sql.ResultSet
 import java.util.UUID
 import javax.sql.DataSource
 import kotlin.time.Duration.Companion.seconds
@@ -29,7 +35,6 @@ import kotlin.time.DurationUnit
  * @property stats the cached statistics, or null if none were ever computed.
  * @property statsVersion the [Statistics.ALGORITHM_VERSION] that computed [stats]; a value behind
  *   the current one marks the cache stale (the backfill is M3.4).
- * @property deletedAt the tombstone time, or null for a live activity.
  */
 data class ActivitySummary(
     val id: UUID,
@@ -39,127 +44,240 @@ data class ActivitySummary(
     val endTime: Instant?,
     val stats: ActivityStats?,
     val statsVersion: Int?,
-    val deletedAt: Instant?,
 )
 
 /**
- * Activities, their raw points and sensor samples, cached statistics and derived geometry
- * (ADR 0028).
+ * What the server holds for a live activity, short of its points.
+ *
+ * @property seq the sync sequence number of the last change to this activity (ADR 0032).
+ */
+data class ActivityState(
+    val id: UUID,
+    val seq: Long,
+    val contentHash: String,
+    val startTime: Instant?,
+    val endTime: Instant?,
+    val metadata: ActivityMetadata,
+)
+
+/** A live activity with all its raw data. */
+data class StoredActivity(val state: ActivityState, val activity: Activity)
+
+/** One entry of the changes feed: a live activity's [state], or a tombstone's [deletedAt]. */
+data class ActivityChange(
+    val id: UUID,
+    val seq: Long,
+    val state: ActivityState?,
+    val deletedAt: Instant?,
+)
+
+/** The answer to a lookup by id. A tombstone is [Gone], not [Missing], so a client can tell. */
+sealed interface Lookup<out T> {
+    data class Found<T>(val value: T) : Lookup<T>
+    data object Missing : Lookup<Nothing>
+    data object Gone : Lookup<Nothing>
+}
+
+/** The outcome of [ActivityRepository.put]. */
+sealed interface PutResult {
+    /** Stored for the first time. */
+    data class Created(val state: ActivityState) : PutResult
+
+    /** Already stored with the same content hash; the metadata was merged last-write-wins. */
+    data class Existing(val state: ActivityState) : PutResult
+
+    /** Already stored with different raw data, which is never replaced. Nothing was changed. */
+    data object Conflict : PutResult
+
+    /** This user deleted the activity; it cannot come back. Nothing was changed. */
+    data object Gone : PutResult
+}
+
+/**
+ * Activities, their raw points and sensor samples, cached statistics, derived geometry (ADR 0028)
+ * and their tombstones and sync sequence (ADR 0032).
  *
  * **Tenant-scoped by construction.** Every method takes the authenticated user's id first, and
  * every statement filters on it. There is no way to read or write a row without one. An id that
  * exists only under another user behaves exactly like an id that does not exist.
  *
- * **Raw points are stored exactly as given** (CLAUDE.md): in their uploaded order, keyed by their
- * position in [Activity.points], with duplicates and out-of-order fixes kept. Readers sort and
- * dedupe. Only the derived geometry is computed from a filtered view.
+ * **Raw points are write-once** (ADR 0032). They are stored exactly as given — in their uploaded
+ * order, keyed by their position, with duplicates and out-of-order fixes kept — and never replaced.
+ * The one normalisation is the storage's own: `timestamptz` keeps microseconds, so instants are
+ * truncated to the microsecond ([ContentHash.truncateToMicros]) before they are written, and the
+ * stored copy hashes exactly as the upload did. Only the derived geometry is computed from a
+ * filtered view.
  *
- * Timestamps go through `timestamptz`, which keeps microseconds: an instant with finer digits
- * comes back rounded to the microsecond.
+ * **Deletes purge.** Points, samples, statistics and geometry all go; a tombstone of id and time is
+ * all that remains, so the delete propagates and a stale device cannot resurrect the activity.
+ *
+ * **Writes are serialised per user** by a transaction-scoped advisory lock taken before anything
+ * else, including before a sync sequence number is drawn. Within one user, sequence order is
+ * therefore commit order, which is what lets a changes-feed reader never skip a row. It also makes
+ * concurrent identical uploads harmless: the second waits, then finds the first.
  */
 class ActivityRepository(private val dataSource: DataSource) {
 
     /**
-     * Inserts or replaces [activity] under [userId], in one transaction: the activity row, all its
-     * raw points and sensor samples, its statistics (computed by `:core`) and its geometry.
-     * Storing the same activity again leaves the same rows, so a retried upload is harmless. A
-     * tombstone set by [markDeleted] is left as it is.
+     * Stores [sync] under [userId] if it is new, in one transaction: the activity row, all its raw
+     * points and sensor samples, its statistics (computed by `:core`) and its geometry. An
+     * interrupted call leaves nothing behind, so a retry is always safe.
+     *
+     * If the activity exists with the same [ContentHash], its metadata is merged exactly as
+     * [patch] would and the result is [PutResult.Existing]. With a different hash it is a
+     * [PutResult.Conflict] and nothing changes; if this user deleted it, [PutResult.Gone].
      *
      * Input is validated before anything reaches the database, so a bad value fails here with an
      * [IllegalArgumentException] that names the field and never the value. A database error
-     * message would quote the failing row, coordinates included.
+     * message would quote the failing row, coordinates included. (The HTTP layer validates with
+     * `SyncValidation` first; this is the backstop.)
      */
-    fun store(userId: UUID, activity: Activity, updatedAt: Instant) {
-        validate(activity)
-        val stats = Statistics.compute(activity)
-        val times = activity.points.map { it.time }
-        dataSource.transaction { c ->
-            upsertActivity(c, userId, activity, times.minOrNull(), times.maxOrNull(), updatedAt)
-            replacePoints(c, userId, activity)
-            replaceSamples(c, userId, activity)
-            upsertStats(c, userId, activity.id, stats)
-            updateGeometry(c, userId, activity)
+    fun put(userId: UUID, sync: SyncActivity): PutResult {
+        val normalised = normalise(sync)
+        val activity = normalised.activity
+        validate(activity, normalised.metadata)
+        val hash = ContentHash.of(activity.points, activity.samples)
+        return dataSource.transaction { c ->
+            lockUser(c, userId)
+            if (tombstoneTime(c, userId, activity.id) != null) return@transaction PutResult.Gone
+            val existing = readState(c, userId, activity.id, forUpdate = true)
+            if (existing == null) {
+                insert(c, userId, normalised, hash)
+                PutResult.Created(checkNotNull(readState(c, userId, activity.id)))
+            } else if (existing.contentHash != hash) {
+                PutResult.Conflict
+            } else {
+                PutResult.Existing(mergeMetadata(c, userId, existing, normalised.metadata))
+            }
         }
     }
 
     /**
      * The activity [id] of [userId] rebuilt from its rows, points and samples in stored order, or
-     * null if this user has none by that id. A tombstoned activity is still returned: its raw data
-     * is kept. [summaries] carries the tombstone.
+     * null if this user has none by that id (never uploaded, or deleted).
      */
     fun find(userId: UUID, id: UUID): Activity? = dataSource.connection.use { c ->
-        val header = c.prepareStatement(
-            "SELECT type, name FROM activities WHERE user_id = ? AND id = ?",
-        ).use { st ->
-            st.setUuid(1, userId)
-            st.setUuid(2, id)
-            st.executeQuery().use { rs ->
-                if (!rs.next()) return null
-                ActivityType.valueOf(rs.getString("type")) to rs.getString("name")
-            }
-        }
-        val points = c.prepareStatement(
-            """
-            SELECT time, latitude, longitude, altitude, accuracy, speed, bearing, pressure, segment_index,
-                   vertical_accuracy, speed_accuracy, bearing_accuracy
-            FROM raw_points WHERE user_id = ? AND activity_id = ? ORDER BY ordinal
-            """.trimIndent(),
-        ).use { st ->
-            st.setUuid(1, userId)
-            st.setUuid(2, id)
-            st.executeQuery().use { rs ->
-                buildList {
-                    while (rs.next()) {
-                        add(
-                            RawPoint(
-                                latitude = rs.getDouble("latitude"),
-                                longitude = rs.getDouble("longitude"),
-                                altitude = rs.getNullableDouble("altitude"),
-                                accuracy = rs.getNullableDouble("accuracy"),
-                                time = requireNotNull(rs.getInstant("time")),
-                                speed = rs.getNullableDouble("speed"),
-                                bearing = rs.getNullableDouble("bearing"),
-                                pressure = rs.getNullableDouble("pressure"),
-                                segmentIndex = rs.getInt("segment_index"),
-                                verticalAccuracy = rs.getNullableDouble("vertical_accuracy"),
-                                speedAccuracy = rs.getNullableDouble("speed_accuracy"),
-                                bearingAccuracy = rs.getNullableDouble("bearing_accuracy"),
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-        val samples = c.prepareStatement(
-            """
-            SELECT time, type, value FROM sensor_samples
-            WHERE user_id = ? AND activity_id = ? ORDER BY ordinal
-            """.trimIndent(),
-        ).use { st ->
-            st.setUuid(1, userId)
-            st.setUuid(2, id)
-            st.executeQuery().use { rs ->
-                buildList {
-                    while (rs.next()) {
-                        add(
-                            SensorSample(
-                                time = requireNotNull(rs.getInstant("time")),
-                                type = SensorType.valueOf(rs.getString("type")),
-                                value = rs.getDouble("value"),
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-        Activity(id = id, type = header.first, name = header.second, points = points, samples = samples)
+        readState(c, userId, id)?.let { loadActivity(c, userId, it) }
     }
 
-    /** All of [userId]'s activities, tombstoned ones included, newest start first. */
+    /** The activity [id] of [userId] with everything stored for it. */
+    fun download(userId: UUID, id: UUID): Lookup<StoredActivity> = dataSource.connection.use { c ->
+        val state = readState(c, userId, id)
+        when {
+            state != null -> Lookup.Found(StoredActivity(state, loadActivity(c, userId, state)))
+            tombstoneTime(c, userId, id) != null -> Lookup.Gone
+            else -> Lookup.Missing
+        }
+    }
+
+    /**
+     * Merges [metadata] into [userId]'s activity [id], last write wins: it is applied only if its
+     * `updatedAt` is later than the stored one, and on a tie the stored value stays. Applying it
+     * takes a new sync sequence number. A changed type recomputes the statistics and geometry,
+     * which depend on it. Returns the state that won either way.
+     */
+    fun patch(userId: UUID, id: UUID, metadata: ActivityMetadata): Lookup<ActivityState> {
+        val incoming = metadata.copy(updatedAt = ContentHash.truncateToMicros(metadata.updatedAt))
+        validateMetadata(incoming)
+        return dataSource.transaction { c ->
+            lockUser(c, userId)
+            val existing = readState(c, userId, id, forUpdate = true)
+            when {
+                existing != null -> Lookup.Found(mergeMetadata(c, userId, existing, incoming))
+                tombstoneTime(c, userId, id) != null -> Lookup.Gone
+                else -> Lookup.Missing
+            }
+        }
+    }
+
+    /**
+     * Deletes [userId]'s activity [id] and everything stored for it, leaving a tombstone dated
+     * [deletedAt], in one transaction. Idempotent: a second delete keeps the first tombstone, its
+     * time and its sequence number. An id this user never uploaded gets a tombstone too, so a
+     * device that still holds the activity cannot upload it later.
+     */
+    fun delete(userId: UUID, id: UUID, deletedAt: Instant) {
+        dataSource.transaction { c ->
+            lockUser(c, userId)
+            c.prepareStatement("DELETE FROM activities WHERE user_id = ? AND id = ?").use { st ->
+                st.setUuid(1, userId)
+                st.setUuid(2, id)
+                st.executeUpdate() // raw_points, sensor_samples and activity_stats cascade.
+            }
+            c.prepareStatement(
+                """
+                INSERT INTO activity_tombstones (user_id, id, deleted_at) VALUES (?, ?, ?)
+                ON CONFLICT (user_id, id) DO NOTHING
+                """.trimIndent(),
+            ).use { st ->
+                st.setUuid(1, userId)
+                st.setUuid(2, id)
+                st.setInstant(3, ContentHash.truncateToMicros(deletedAt))
+                st.executeUpdate()
+            }
+        }
+    }
+
+    /** When [userId] deleted [id], or null if they have no tombstone for it. */
+    fun tombstone(userId: UUID, id: UUID): Instant? = dataSource.connection.use { c -> tombstoneTime(c, userId, id) }
+
+    /**
+     * [userId]'s live activities and tombstones whose sequence number is greater than [after], in
+     * sequence order, at most [limit] of them.
+     */
+    fun changes(userId: UUID, after: Long, limit: Int): List<ActivityChange> {
+        require(limit > 0) { "limit must be positive" }
+        return dataSource.connection.use { c ->
+            val rows = c.prepareStatement(
+                """
+                SELECT id, seq, deleted_at, content_hash, start_time, end_time, name, notes, type,
+                       visibility, updated_at
+                FROM (
+                    SELECT id, seq, NULL::timestamptz AS deleted_at, content_hash, start_time, end_time,
+                           name, notes, type, visibility, updated_at
+                    FROM activities WHERE user_id = ? AND seq > ?
+                    UNION ALL
+                    SELECT id, seq, deleted_at, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                    FROM activity_tombstones WHERE user_id = ? AND seq > ?
+                ) changes
+                ORDER BY seq
+                LIMIT ?
+                """.trimIndent(),
+            ).use { st ->
+                st.setUuid(1, userId)
+                st.setLong(2, after)
+                st.setUuid(3, userId)
+                st.setLong(4, after)
+                st.setInt(5, limit)
+                st.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) {
+                            val deletedAt = rs.getInstant("deleted_at")
+                            add(
+                                ActivityChange(
+                                    id = rs.getUuid("id"),
+                                    seq = rs.getLong("seq"),
+                                    state = if (deletedAt == null) rs.toPartialState() else null,
+                                    deletedAt = deletedAt,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            rows.map { change ->
+                val partial = change.state ?: return@map change
+                if (partial.contentHash.isNotEmpty()) return@map change
+                change.copy(state = partial.copy(contentHash = ensureHash(c, userId, partial.id)))
+            }
+        }
+    }
+
+    /** All of [userId]'s live activities, newest start first. */
     fun summaries(userId: UUID): List<ActivitySummary> = dataSource.connection.use { c ->
         c.prepareStatement(
             """
-            SELECT a.id, a.type, a.name, a.start_time, a.end_time, a.deleted_at,
+            SELECT a.id, a.type, a.name, a.start_time, a.end_time,
                    s.algorithm_version, s.distance, s.elapsed_time, s.moving_time, s.average_speed,
                    s.max_speed, s.elevation_gain, s.elevation_loss, s.segment_count, s.point_count
             FROM activities a
@@ -194,7 +312,6 @@ class ActivityRepository(private val dataSource: DataSource) {
                                     )
                                 },
                                 statsVersion = version,
-                                deletedAt = rs.getInstant("deleted_at"),
                             ),
                         )
                     }
@@ -203,68 +320,132 @@ class ActivityRepository(private val dataSource: DataSource) {
         }
     }
 
+    // --- Writing ------------------------------------------------------------------------------
+
     /**
-     * Tombstones [userId]'s activity [id] at [at]. Returns false if this user has no such
-     * activity. Tombstoning twice keeps the first time. Nothing is removed: the delete reaches
-     * other devices by sync, and raw data is kept until the account itself is deleted.
+     * The per-user write lock, held until the transaction ends. Keyed by a namespace and the
+     * user id's hash: a collision only makes two users wait for each other, never mixes data.
      */
-    fun markDeleted(userId: UUID, id: UUID, at: Instant): Boolean = dataSource.connection.use { c ->
-        c.prepareStatement(
-            "UPDATE activities SET deleted_at = COALESCE(deleted_at, ?) WHERE user_id = ? AND id = ?",
-        ).use { st ->
-            st.setInstant(1, at)
-            st.setUuid(2, userId)
-            st.setUuid(3, id)
-            st.executeUpdate() == 1
+    private fun lockUser(c: Connection, userId: UUID) {
+        c.prepareStatement("SELECT pg_advisory_xact_lock(?, ?)").use { st ->
+            st.setInt(1, LOCK_NAMESPACE)
+            st.setInt(2, userId.hashCode())
+            st.executeQuery().close()
         }
     }
 
-    private fun validate(activity: Activity) {
-        require(activity.name.codePointLength() <= MAX_NAME_LENGTH) { "name is too long" }
-        // Messages name the field, never the value: an exception message can end up in a log.
-        activity.points.forEach { p ->
-            require(p.latitude in -90.0..90.0) { "latitude out of range" }
-            require(p.longitude in -180.0..180.0) { "longitude out of range" }
-            require(p.segmentIndex >= 0) { "segmentIndex must not be negative" }
-        }
-        activity.samples.forEach { s ->
-            require(s.value.isFinite()) { "sample value must be finite" }
-        }
-    }
-
-    private fun upsertActivity(
-        c: Connection,
-        userId: UUID,
-        activity: Activity,
-        start: Instant?,
-        end: Instant?,
-        updatedAt: Instant,
-    ) {
+    private fun insert(c: Connection, userId: UUID, sync: SyncActivity, hash: String) {
+        val activity = sync.activity
+        val times = activity.points.map { it.time }
+        val m = sync.metadata
         c.prepareStatement(
             """
-            INSERT INTO activities (user_id, id, type, name, start_time, end_time, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (user_id, id) DO UPDATE SET
-                type = EXCLUDED.type,
-                name = EXCLUDED.name,
-                start_time = EXCLUDED.start_time,
-                end_time = EXCLUDED.end_time,
-                updated_at = EXCLUDED.updated_at
+            INSERT INTO activities (user_id, id, type, name, notes, visibility, start_time, end_time,
+                                    updated_at, content_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use { st ->
             st.setUuid(1, userId)
             st.setUuid(2, activity.id)
-            st.setString(3, activity.type.name)
-            st.setString(4, activity.name)
-            st.setInstant(5, start)
-            st.setInstant(6, end)
-            st.setInstant(7, updatedAt)
+            st.setString(3, m.type.name)
+            st.setString(4, m.name)
+            st.setString(5, m.notes)
+            st.setString(6, m.visibility.wireName)
+            st.setInstant(7, times.minOrNull())
+            st.setInstant(8, times.maxOrNull())
+            st.setInstant(9, m.updatedAt)
+            st.setString(10, hash)
             st.executeUpdate()
+        }
+        insertPoints(c, userId, activity)
+        insertSamples(c, userId, activity)
+        upsertStats(c, userId, activity.id, Statistics.compute(activity))
+        updateGeometry(c, userId, activity)
+    }
+
+    /** Applies [incoming] over [existing] if it is strictly newer; returns the winning state. */
+    private fun mergeMetadata(c: Connection, userId: UUID, existing: ActivityState, incoming: ActivityMetadata): ActivityState {
+        if (incoming.updatedAt <= existing.metadata.updatedAt) return existing
+        c.prepareStatement(
+            """
+            UPDATE activities SET name = ?, notes = ?, type = ?, visibility = ?, updated_at = ?,
+                                  seq = nextval('sync_seq')
+            WHERE user_id = ? AND id = ?
+            """.trimIndent(),
+        ).use { st ->
+            st.setString(1, incoming.name)
+            st.setString(2, incoming.notes)
+            st.setString(3, incoming.type.name)
+            st.setString(4, incoming.visibility.wireName)
+            st.setInstant(5, incoming.updatedAt)
+            st.setUuid(6, userId)
+            st.setUuid(7, existing.id)
+            st.executeUpdate()
+        }
+        val updated = checkNotNull(readState(c, userId, existing.id))
+        if (incoming.type != existing.metadata.type) {
+            // Moving-time thresholds and the plausibility filter depend on the type.
+            val activity = loadActivity(c, userId, updated)
+            upsertStats(c, userId, activity.id, Statistics.compute(activity))
+            updateGeometry(c, userId, activity)
+        }
+        return updated
+    }
+
+    /**
+     * The stored content hash of [id], computing and saving it first if the row predates V5 and
+     * has none. Saving it is not a change the feed reports: the data did not change.
+     */
+    private fun ensureHash(c: Connection, userId: UUID, id: UUID): String {
+        val activity = loadActivity(c, userId, id, ActivityType.OTHER, "")
+        val hash = ContentHash.of(activity.points, activity.samples)
+        c.prepareStatement(
+            "UPDATE activities SET content_hash = ? WHERE user_id = ? AND id = ? AND content_hash IS NULL",
+        ).use { st ->
+            st.setString(1, hash)
+            st.setUuid(2, userId)
+            st.setUuid(3, id)
+            st.executeUpdate()
+        }
+        return hash
+    }
+
+    private fun normalise(sync: SyncActivity): SyncActivity {
+        val a = sync.activity
+        return SyncActivity(
+            activity = a.copy(
+                points = a.points.map { it.copy(time = ContentHash.truncateToMicros(it.time)) },
+                samples = a.samples.map { it.copy(time = ContentHash.truncateToMicros(it.time)) },
+            ),
+            metadata = sync.metadata.copy(updatedAt = ContentHash.truncateToMicros(sync.metadata.updatedAt)),
+        )
+    }
+
+    private fun validate(activity: Activity, metadata: ActivityMetadata) {
+        // Messages name the field, never the value: an exception message can end up in a log.
+        require(activity.type == metadata.type && activity.name == metadata.name) { "metadata disagrees with activity" }
+        validateMetadata(metadata)
+        activity.points.forEach { p ->
+            require(p.latitude in -90.0..90.0) { "latitude out of range" }
+            require(p.longitude in -180.0..180.0) { "longitude out of range" }
+            require(p.segmentIndex >= 0) { "segmentIndex must not be negative" }
+            require(p.time in SyncLimits.MIN_TIME..SyncLimits.MAX_TIME) { "time out of range" }
+            listOf(p.altitude, p.accuracy, p.speed, p.bearing, p.pressure, p.verticalAccuracy, p.speedAccuracy, p.bearingAccuracy)
+                .forEach { require(it == null || it.isFinite()) { "point value must be finite" } }
+        }
+        activity.samples.forEach { s ->
+            require(s.value.isFinite()) { "sample value must be finite" }
+            require(s.time in SyncLimits.MIN_TIME..SyncLimits.MAX_TIME) { "time out of range" }
         }
     }
 
-    private fun replacePoints(c: Connection, userId: UUID, activity: Activity) {
-        deleteChildren(c, "DELETE FROM raw_points WHERE user_id = ? AND activity_id = ?", userId, activity.id)
+    private fun validateMetadata(m: ActivityMetadata) {
+        require(m.name.codePointLength() <= MAX_NAME_LENGTH) { "name is too long" }
+        require(m.notes.codePointLength() <= SyncLimits.MAX_NOTES_LENGTH) { "notes are too long" }
+        require(m.updatedAt in SyncLimits.MIN_TIME..SyncLimits.MAX_TIME) { "updatedAt out of range" }
+    }
+
+    private fun insertPoints(c: Connection, userId: UUID, activity: Activity) {
         if (activity.points.isEmpty()) return
         c.prepareStatement(
             """
@@ -296,8 +477,7 @@ class ActivityRepository(private val dataSource: DataSource) {
         }
     }
 
-    private fun replaceSamples(c: Connection, userId: UUID, activity: Activity) {
-        deleteChildren(c, "DELETE FROM sensor_samples WHERE user_id = ? AND activity_id = ?", userId, activity.id)
+    private fun insertSamples(c: Connection, userId: UUID, activity: Activity) {
         if (activity.samples.isEmpty()) return
         c.prepareStatement(
             """
@@ -315,14 +495,6 @@ class ActivityRepository(private val dataSource: DataSource) {
                 st.addBatch()
             }
             st.executeBatch()
-        }
-    }
-
-    private fun deleteChildren(c: Connection, sql: String, userId: UUID, activityId: UUID) {
-        c.prepareStatement(sql).use { st ->
-            st.setUuid(1, userId)
-            st.setUuid(2, activityId)
-            st.executeUpdate()
         }
     }
 
@@ -426,9 +598,110 @@ class ActivityRepository(private val dataSource: DataSource) {
         }
     }
 
+    // --- Reading ------------------------------------------------------------------------------
+
+    private fun tombstoneTime(c: Connection, userId: UUID, id: UUID): Instant? =
+        c.prepareStatement("SELECT deleted_at FROM activity_tombstones WHERE user_id = ? AND id = ?").use { st ->
+            st.setUuid(1, userId)
+            st.setUuid(2, id)
+            st.executeQuery().use { rs -> if (rs.next()) rs.getInstant("deleted_at") else null }
+        }
+
+    /** The live activity's state, its content hash filled in if the row predates V5. */
+    private fun readState(c: Connection, userId: UUID, id: UUID, forUpdate: Boolean = false): ActivityState? {
+        val partial = c.prepareStatement(
+            """
+            SELECT id, seq, content_hash, start_time, end_time, name, notes, type, visibility, updated_at
+            FROM activities WHERE user_id = ? AND id = ?
+            """.trimIndent() + if (forUpdate) " FOR UPDATE" else "",
+        ).use { st ->
+            st.setUuid(1, userId)
+            st.setUuid(2, id)
+            st.executeQuery().use { rs -> if (rs.next()) rs.toPartialState() else null }
+        } ?: return null
+        return if (partial.contentHash.isEmpty()) partial.copy(contentHash = ensureHash(c, userId, id)) else partial
+    }
+
+    /** A state from the current row; an empty [ActivityState.contentHash] means the column is NULL. */
+    private fun ResultSet.toPartialState(): ActivityState = ActivityState(
+        id = getUuid("id"),
+        seq = getLong("seq"),
+        contentHash = getString("content_hash").orEmpty(),
+        startTime = getInstant("start_time"),
+        endTime = getInstant("end_time"),
+        metadata = ActivityMetadata(
+            name = getString("name"),
+            notes = getString("notes"),
+            type = ActivityType.valueOf(getString("type")),
+            visibility = checkNotNull(Visibility.byWireNameOrNull(getString("visibility"))),
+            updatedAt = checkNotNull(getInstant("updated_at")),
+        ),
+    )
+
+    private fun loadActivity(c: Connection, userId: UUID, state: ActivityState): Activity =
+        loadActivity(c, userId, state.id, state.metadata.type, state.metadata.name)
+
+    private fun loadActivity(c: Connection, userId: UUID, id: UUID, type: ActivityType, name: String): Activity {
+        val points = c.prepareStatement(
+            """
+            SELECT time, latitude, longitude, altitude, accuracy, speed, bearing, pressure, segment_index,
+                   vertical_accuracy, speed_accuracy, bearing_accuracy
+            FROM raw_points WHERE user_id = ? AND activity_id = ? ORDER BY ordinal
+            """.trimIndent(),
+        ).use { st ->
+            st.setUuid(1, userId)
+            st.setUuid(2, id)
+            st.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(
+                            RawPoint(
+                                latitude = rs.getDouble("latitude"),
+                                longitude = rs.getDouble("longitude"),
+                                altitude = rs.getNullableDouble("altitude"),
+                                accuracy = rs.getNullableDouble("accuracy"),
+                                time = requireNotNull(rs.getInstant("time")),
+                                speed = rs.getNullableDouble("speed"),
+                                bearing = rs.getNullableDouble("bearing"),
+                                pressure = rs.getNullableDouble("pressure"),
+                                segmentIndex = rs.getInt("segment_index"),
+                                verticalAccuracy = rs.getNullableDouble("vertical_accuracy"),
+                                speedAccuracy = rs.getNullableDouble("speed_accuracy"),
+                                bearingAccuracy = rs.getNullableDouble("bearing_accuracy"),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        val samples = c.prepareStatement(
+            """
+            SELECT time, type, value FROM sensor_samples
+            WHERE user_id = ? AND activity_id = ? ORDER BY ordinal
+            """.trimIndent(),
+        ).use { st ->
+            st.setUuid(1, userId)
+            st.setUuid(2, id)
+            st.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(
+                            SensorSample(
+                                time = requireNotNull(rs.getInstant("time")),
+                                type = SensorType.valueOf(rs.getString("type")),
+                                value = rs.getDouble("value"),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        return Activity(id = id, type = type, name = name, points = points, samples = samples)
+    }
+
     companion object {
         /** `activities.name` limit in V1, in characters. */
-        const val MAX_NAME_LENGTH: Int = 256
+        const val MAX_NAME_LENGTH: Int = SyncLimits.MAX_NAME_LENGTH
 
         /**
          * Douglas-Peucker tolerance for the preview, in degrees. 1e-4° is about 11 m of latitude
@@ -439,5 +712,8 @@ class ActivityRepository(private val dataSource: DataSource) {
          * line per route line.
          */
         const val PREVIEW_TOLERANCE: Double = 1e-4
+
+        /** First key of the per-user advisory lock: "TLSY", so it collides with nothing else. */
+        private const val LOCK_NAMESPACE: Int = 0x544C5359
     }
 }

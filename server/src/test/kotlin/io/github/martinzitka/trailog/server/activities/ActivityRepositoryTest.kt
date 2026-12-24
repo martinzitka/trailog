@@ -6,6 +6,7 @@ import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.SensorSample
 import io.github.martinzitka.trailog.core.model.SensorType
 import io.github.martinzitka.trailog.core.stats.Statistics
+import io.github.martinzitka.trailog.core.sync.ContentHash
 import io.github.martinzitka.trailog.server.support.T0
 import io.github.martinzitka.trailog.server.support.TestDatabase
 import io.github.martinzitka.trailog.server.support.activity
@@ -13,12 +14,14 @@ import io.github.martinzitka.trailog.server.support.heartRate
 import io.github.martinzitka.trailog.server.support.insertUser
 import io.github.martinzitka.trailog.server.support.queryLong
 import io.github.martinzitka.trailog.server.support.queryOne
+import io.github.martinzitka.trailog.server.support.store
 import io.github.martinzitka.trailog.server.support.straightRun
+import io.github.martinzitka.trailog.server.support.toSync
+import kotlinx.datetime.Instant
 import org.junit.jupiter.api.Test
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
@@ -92,9 +95,9 @@ class ActivityRepositoryTest {
     fun `storing the same activity twice leaves the same rows`() {
         val user = ds.insertUser()
         val a = activity(straightRun(49.19, 16.60, count = 30), heartRate(30))
-        repo.store(user, a, now)
+        assertTrue(repo.store(user, a, now) is PutResult.Created)
         val first = repo.summaries(user)
-        repo.store(user, a, now)
+        assertTrue(repo.store(user, a, now) is PutResult.Existing)
 
         assertEquals(30, count("raw_points", user, a.id))
         assertEquals(30, count("sensor_samples", user, a.id))
@@ -105,16 +108,54 @@ class ActivityRepositoryTest {
     }
 
     @Test
-    fun `re-storing with fewer points replaces them`() {
+    fun `raw data is write-once - different points are a conflict and change nothing`() {
         val user = ds.insertUser()
         val a = activity(straightRun(49.19, 16.60, count = 30), heartRate(30))
         repo.store(user, a, now)
         val shorter = a.copy(points = a.points.take(10), samples = emptyList(), name = "Renamed")
-        repo.store(user, shorter, now + 1.minutes)
 
-        assertEquals(shorter, repo.find(user, a.id))
-        assertEquals(0, count("sensor_samples", user, a.id))
-        assertEquals(10, repo.summaries(user).single().stats?.pointCount)
+        assertEquals(PutResult.Conflict, repo.store(user, shorter, now + 1.minutes))
+        assertEquals(PutResult.Conflict, repo.store(user, a.copy(samples = emptyList()), now + 1.minutes))
+
+        assertEquals(a, repo.find(user, a.id))
+        assertEquals(30, count("sensor_samples", user, a.id))
+        assertEquals(30, repo.summaries(user).single().stats?.pointCount)
+    }
+
+    @Test
+    fun `the stored copy hashes as the upload did, sub-microsecond digits and all`() {
+        val user = ds.insertUser()
+        val run = straightRun(49.19, 16.60, count = 5)
+        val nanos = run.mapIndexed { i, p -> p.copy(time = Instant.fromEpochSeconds(p.time.epochSeconds, 123_456_789 + i)) }
+        val a = activity(nanos, heartRate(3))
+        val created = repo.put(user, a.toSync(now)) as PutResult.Created
+        assertEquals(ContentHash.of(a.points, a.samples), created.state.contentHash)
+
+        val stored = repo.find(user, a.id)!!
+        assertEquals(created.state.contentHash, ContentHash.of(stored.points, stored.samples))
+        assertEquals(Instant.fromEpochSeconds(run[0].time.epochSeconds, 123_456_000), stored.points[0].time)
+        // A retry of the very same nanosecond upload is the same upload.
+        assertTrue(repo.put(user, a.toSync(now)) is PutResult.Existing)
+    }
+
+    @Test
+    fun `a row stored before V5 gets its hash computed when first needed`() {
+        val user = ds.insertUser()
+        val a = activity(straightRun(49.19, 16.60, count = 10))
+        repo.store(user, a, now)
+        val seq = ds.queryLong("SELECT seq FROM activities WHERE user_id = ? AND id = ?", user, a.id)
+        ds.connection.use { c ->
+            c.prepareStatement("UPDATE activities SET content_hash = NULL WHERE user_id = ? AND id = ?").use {
+                it.setObject(1, user)
+                it.setObject(2, a.id)
+                it.executeUpdate()
+            }
+        }
+        val change = repo.changes(user, 0, 10).single()
+        assertEquals(ContentHash.of(a.points, a.samples), change.state!!.contentHash)
+        assertEquals(change.state.contentHash, ds.queryOne("SELECT content_hash FROM activities WHERE user_id = ? AND id = ?", user, a.id))
+        assertEquals(seq, ds.queryLong("SELECT seq FROM activities WHERE user_id = ? AND id = ?", user, a.id))
+        assertTrue(repo.store(user, a, now) is PutResult.Existing)
     }
 
     @Test
@@ -134,7 +175,6 @@ class ActivityRepositoryTest {
         assertEquals(newer.points.last().time, s.endTime)
         assertEquals(Statistics.compute(newer).distance, s.stats!!.distance, 1e-9)
         assertEquals(19.seconds, s.stats.elapsedTime)
-        assertNull(s.deletedAt)
     }
 
     @Test
@@ -149,21 +189,29 @@ class ActivityRepositoryTest {
     }
 
     @Test
-    fun `markDeleted tombstones without removing data and keeps the first time`() {
+    fun `delete purges everything, keeps a tombstone and the first time`() {
         val user = ds.insertUser()
-        val a = activity(straightRun(49.19, 16.60, count = 10))
+        val a = activity(straightRun(49.19, 16.60, count = 10), heartRate(10))
         repo.store(user, a, now)
 
-        assertTrue(repo.markDeleted(user, a.id, now + 1.minutes))
-        assertTrue(repo.markDeleted(user, a.id, now + 2.minutes))
-        assertEquals(now + 1.minutes, repo.summaries(user).single().deletedAt)
-        assertEquals(a, repo.find(user, a.id))
+        repo.delete(user, a.id, now + 1.minutes)
+        repo.delete(user, a.id, now + 2.minutes)
+        assertEquals(now + 1.minutes, repo.tombstone(user, a.id))
+        assertNull(repo.find(user, a.id))
+        assertTrue(repo.summaries(user).isEmpty())
+        for (table in listOf("activities", "raw_points", "sensor_samples", "activity_stats")) {
+            assertEquals(0, count(table, user, a.id), table)
+        }
 
-        // Re-storing (a retried upload) does not resurrect it.
-        repo.store(user, a, now + 3.minutes)
-        assertEquals(now + 1.minutes, repo.summaries(user).single().deletedAt)
+        // Re-storing (a stale device's upload) does not resurrect it.
+        assertEquals(PutResult.Gone, repo.store(user, a, now + 3.minutes))
+        assertNull(repo.find(user, a.id))
 
-        assertFalse(repo.markDeleted(user, UUID.randomUUID(), now))
+        // An id never uploaded is tombstoned all the same.
+        val never = UUID.randomUUID()
+        repo.delete(user, never, now)
+        assertEquals(now, repo.tombstone(user, never))
+        assertEquals(PutResult.Gone, repo.store(user, activity(emptyList(), id = never), now))
     }
 
     @Test
@@ -181,12 +229,15 @@ class ActivityRepositoryTest {
             assertFailsWith<IllegalArgumentException> { repo.store(user, a, now) }
             assertNull(repo.find(user, a.id))
         }
+        val long = activity(good)
+        assertFailsWith<IllegalArgumentException> { repo.put(user, long.toSync(now, notes = "x".repeat(10_001))) }
+        assertNull(repo.find(user, long.id))
     }
 
     // --- Tenancy ----------------------------------------------------------------------------
 
     @Test
-    fun `another user cannot find, list or tombstone an activity`() {
+    fun `another user cannot find, list or delete an activity`() {
         val alice = ds.insertUser()
         val bob = ds.insertUser()
         val a = activity(straightRun(49.19, 16.60, count = 10))
@@ -194,9 +245,11 @@ class ActivityRepositoryTest {
 
         assertNull(repo.find(bob, a.id))
         assertTrue(repo.summaries(bob).isEmpty())
-        assertFalse(repo.markDeleted(bob, a.id, now))
+        repo.delete(bob, a.id, now)
 
-        assertNull(repo.summaries(alice).single().deletedAt)
+        assertEquals(a, repo.find(alice, a.id))
+        assertNull(repo.tombstone(alice, a.id))
+        assertEquals(10, count("raw_points", alice, a.id))
     }
 
     @Test
@@ -210,16 +263,17 @@ class ActivityRepositoryTest {
         val aliceSummaries = repo.summaries(alice)
 
         repo.store(bob, bobs, now + 1.minutes)
-        repo.markDeleted(bob, id, now + 2.minutes)
+        assertEquals(bobs, repo.find(bob, id))
+        assertEquals(4, count("raw_points", bob, id))
+        repo.delete(bob, id, now + 2.minutes)
 
         assertEquals(alices, repo.find(alice, id))
         assertEquals(aliceSummaries, repo.summaries(alice))
-        assertEquals(bobs, repo.find(bob, id))
+        assertNull(repo.find(bob, id))
         assertEquals(10, count("raw_points", alice, id))
-        assertEquals(4, count("raw_points", bob, id))
+        assertEquals(0, count("raw_points", bob, id))
         val routeOf = "SELECT ST_AsText(route) FROM activities WHERE user_id = ? AND id = ?"
         assertTrue((geometry(routeOf, alice, id) as String).contains("16.6"))
-        assertTrue((geometry(routeOf, bob, id) as String).contains("14.4"))
     }
 
     // --- Geometry ---------------------------------------------------------------------------

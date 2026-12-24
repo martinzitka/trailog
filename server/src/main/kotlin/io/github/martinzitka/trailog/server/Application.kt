@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.server
 
+import io.github.martinzitka.trailog.server.activities.ActivityRepository
 import io.github.martinzitka.trailog.server.auth.InviteRepository
 import io.github.martinzitka.trailog.server.auth.LoginThrottle
 import io.github.martinzitka.trailog.server.auth.PasswordAuth
@@ -16,6 +17,7 @@ import io.github.martinzitka.trailog.server.auth.webOrigins
 import io.github.martinzitka.trailog.server.config.ServerConfig
 import io.github.martinzitka.trailog.server.http.healthRoutes
 import io.github.martinzitka.trailog.server.http.installHttp
+import io.github.martinzitka.trailog.server.sync.syncRoutes
 import io.ktor.server.application.Application
 import io.ktor.server.routing.routing
 import java.time.Clock
@@ -57,5 +59,6 @@ fun Application.trailog(
     routing {
         healthRoutes(dataSource)
         authRoutes(config, tokens, sessions, passwords, users, invites, clock, oidc)
+        syncRoutes(ActivityRepository(dataSource), clock)
     }
 }

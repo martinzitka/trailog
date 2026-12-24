@@ -5,6 +5,11 @@ import io.github.martinzitka.trailog.core.model.ActivityType
 import io.github.martinzitka.trailog.core.model.RawPoint
 import io.github.martinzitka.trailog.core.model.SensorSample
 import io.github.martinzitka.trailog.core.model.SensorType
+import io.github.martinzitka.trailog.core.sync.ActivityMetadata
+import io.github.martinzitka.trailog.core.sync.SyncActivity
+import io.github.martinzitka.trailog.core.sync.Visibility
+import io.github.martinzitka.trailog.server.activities.ActivityRepository
+import io.github.martinzitka.trailog.server.activities.PutResult
 import kotlinx.datetime.Instant
 import java.util.UUID
 import kotlin.math.cos
@@ -61,3 +66,11 @@ fun activity(
     name: String = "Morning ride",
     id: UUID = UUID.randomUUID(),
 ): Activity = Activity(id = id, type = type, name = name, points = points, samples = samples)
+
+/** [this] as sync moves it, with metadata taken from the activity and stamped [updatedAt]. */
+fun Activity.toSync(updatedAt: Instant = T0, notes: String = ""): SyncActivity =
+    SyncActivity(this, ActivityMetadata(name, notes, type, Visibility.PRIVATE, updatedAt))
+
+/** Uploads [activity] for [userId] through [ActivityRepository.put]. */
+fun ActivityRepository.store(userId: UUID, activity: Activity, updatedAt: Instant): PutResult =
+    put(userId, activity.toSync(updatedAt))
