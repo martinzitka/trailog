@@ -115,6 +115,8 @@ dependencies {
     implementation(libs.ktor.client.content.negotiation)
     implementation(libs.ktor.serialization.kotlinx.json)
     implementation(libs.androidx.browser)
+    // Background sync with the server (ADR 0034): network constraint, backoff, survives reboots.
+    implementation(libs.androidx.work.runtime)
 
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
@@ -124,6 +126,7 @@ dependencies {
     // StateFlow only advances while something collects it.
     testImplementation(libs.turbine)
     testImplementation(libs.ktor.client.mock)
+    testImplementation(libs.androidx.work.testing)
     // Compose UI tests run as JVM unit tests under Robolectric (unitTests.isIncludeAndroidResources).
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

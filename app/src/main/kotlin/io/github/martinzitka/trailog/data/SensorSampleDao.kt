@@ -24,6 +24,10 @@ interface SensorSampleDao {
     @Query("SELECT * FROM sensor_samples WHERE activityId = :activityId ORDER BY time ASC")
     suspend fun samplesFor(activityId: String): List<SensorSampleEntity>
 
+    /** All readings of one activity in the order they were stored — the sync upload's order. */
+    @Query("SELECT * FROM sensor_samples WHERE activityId = :activityId ORDER BY id ASC")
+    suspend fun samplesInStoredOrder(activityId: String): List<SensorSampleEntity>
+
     @Query("SELECT COUNT(*) FROM sensor_samples WHERE activityId = :activityId")
     suspend fun countFor(activityId: String): Int
 

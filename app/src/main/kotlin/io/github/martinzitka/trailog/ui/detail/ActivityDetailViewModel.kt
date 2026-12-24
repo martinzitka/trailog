@@ -16,6 +16,7 @@ import io.github.martinzitka.trailog.data.ActivityRepository
 import io.github.martinzitka.trailog.data.ActivityWithStats
 import io.github.martinzitka.trailog.data.TrailogDatabase
 import io.github.martinzitka.trailog.data.toDomain
+import io.github.martinzitka.trailog.sync.WorkManagerSync
 import io.github.martinzitka.trailog.ui.format.UnitSystem
 import io.github.martinzitka.trailog.ui.map.TracePoint
 import io.github.martinzitka.trailog.ui.settings.PrefsAppSettings
@@ -227,7 +228,7 @@ class ActivityDetailViewModel(
 
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val repository = ActivityRepository(TrailogDatabase.get(appContext))
+            val repository = ActivityRepository(TrailogDatabase.get(appContext), WorkManagerSync(appContext))
             return ActivityDetailViewModel(
                 activityId = activityId,
                 row = repository.activityWithStatsFlow(activityId),

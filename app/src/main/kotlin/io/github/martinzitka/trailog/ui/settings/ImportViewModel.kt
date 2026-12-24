@@ -9,6 +9,7 @@ import io.github.martinzitka.trailog.data.TrailogDatabase
 import io.github.martinzitka.trailog.importer.GpxArchiveImport
 import io.github.martinzitka.trailog.importer.ImportReport
 import io.github.martinzitka.trailog.importer.ImportedActivity
+import io.github.martinzitka.trailog.sync.WorkManagerSync
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +107,7 @@ class ImportViewModel(
 
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            val repository = ActivityRepository(TrailogDatabase.get(appContext))
+            val repository = ActivityRepository(TrailogDatabase.get(appContext), WorkManagerSync(appContext))
             return ImportViewModel(
                 exists = { repository.exists(it.toString()) },
                 write = {

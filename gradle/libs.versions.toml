@@ -36,6 +36,8 @@ bouncycastle = "1.87"
 nimbusOidc = "11.39.1"
 # :app. Custom Tabs for signing in through the server's identity provider (ADR 0033).
 androidxBrowser = "1.8.0"
+# :app. Background sync (ADR 0034). 2.10.x is the newest line on Room 2.6, which the app uses.
+work = "2.10.1"
 
 [libraries]
 # --- :core (pure Kotlin/JVM) ---
@@ -110,9 +112,12 @@ ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "androidxBrowser" }
+# Runs sync in the background with network constraints and backoff (ADR 0034).
+androidx-work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 
 # --- :app tests (JVM, Robolectric) ---
 ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
+androidx-work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 robolectric-sdk34 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricAndroidAll34" }

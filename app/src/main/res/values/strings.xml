@@ -474,4 +474,45 @@
     <string name="account_error_no_browser">No web browser is installed to sign in with.</string>
     <string name="account_error_browser">Signing in through the identity provider didn’t
         work. Try again.</string>
+
+    <!-- Sync status on the Server account screen (ADR 0034). -->
+    <string name="sync_title">Sync</string>
+    <string name="sync_loading">Reading the sync status…</string>
+    <string name="sync_last_success">Last synced %1$s</string>
+    <string name="sync_never">Not synced yet</string>
+    <string name="sync_nothing_pending">Every finished activity is on the server.</string>
+    <plurals name="sync_pending">
+        <item quantity="one">%1$d activity waiting to upload</item>
+        <item quantity="other">%1$d activities waiting to upload</item>
+    </plurals>
+    <plurals name="sync_failed">
+        <item quantity="one">%1$d activity couldn’t be synced. It will be tried again.</item>
+        <item quantity="other">%1$d activities couldn’t be synced. They will be tried again.</item>
+    </plurals>
+    <string name="sync_running">Syncing…</string>
+    <string name="sync_requested">Sync will start as soon as there’s a network connection…</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_error_network">The last sync couldn’t reach the server. It will try again
+        when there’s a connection.</string>
+    <string name="sync_error_signed_out">The last sync found the session had ended. Sign in
+        again to keep syncing.</string>
+    <string name="sync_error_server">The server had a problem during the last sync. It will try
+        again later.</string>
+    <string name="sync_error_rate_limited">The server asked the last sync to slow down. It will
+        try again later.</string>
+    <string name="sync_error_invalid_cursor">The server’s change history was reset. The next sync
+        reads it again from the start.</string>
+    <string name="sync_error_refused">The server refused the last sync.</string>
+    <string name="sync_conflicts_icon">Conflict</string>
+    <plurals name="sync_conflicts_title">
+        <item quantity="one">%1$d activity in conflict</item>
+        <item quantity="other">%1$d activities in conflict</item>
+    </plurals>
+    <string name="sync_conflicts_body">The server holds different track data under the same id.
+        This should never happen and means a bug. Neither copy has been changed, and these
+        activities are no longer synced. Your data on this phone is safe; please report it.</string>
+    <string name="sync_conflict_item">%1$s · %2$s</string>
+    <string name="sync_conflict_content">The server has different track data for this activity.</string>
+    <string name="sync_conflict_hash_mismatch">The server stored this activity, but its copy does
+        not match this phone’s.</string>
 </resources>

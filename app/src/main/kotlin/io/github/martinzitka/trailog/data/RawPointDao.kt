@@ -43,8 +43,20 @@ interface RawPointDao {
     suspend fun pointsFor(activityId: String): List<RawPointEntity>
 
     /**
+     * All points of one activity in the order they were stored — the sync upload's order.
+     *
+     * Not time order: the content hash covers the points in the order given, and raw order is data
+     * (fixes may arrive out of order or duplicated, and are kept that way). Insertion order is the
+     * one order that is stable — ties in `time` have no defined order in SQL — and a download is
+     * inserted in the server's order, so it reads back exactly as it hashed (ADR 0034).
+     */
+    @Query("SELECT * FROM raw_points WHERE activityId = :activityId ORDER BY id ASC")
+    suspend fun pointsInStoredOrder(activityId: String): List<RawPointEntity>
+
+    /**
      * Drop every fix of one activity. The **only** deletion path for raw points, and it exists
-     * solely to serve an explicit user delete of the whole activity.
+     * solely to serve an explicit user delete of the whole activity — made on this phone, or on
+     * another device and propagated by sync (ADR 0034).
      *
      * "Raw points are immutable and sacred" (CLAUDE.md) constrains the app, not the user: nothing
      * automatic — no filter, no recompute, no migration — may reach this. But when the user
