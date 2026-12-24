@@ -52,8 +52,9 @@ object Canonical {
      * This is what makes the import idempotent. Trailog's own recordings use UUIDv7 so an
      * activity can be created offline with a time-ordered id, but an *imported* activity already has
      * a stable identity upstream, and deriving from it means a second run recognises every ride it
-     * already wrote instead of duplicating the whole history. Re-running after fixing one type mapping
-     * has to be cheap, or the mapping files cannot be iterated on.
+     * already wrote instead of duplicating the whole history. The app skips an id it already holds
+     * rather than updating it (ADR 0024), so a corrected type mapping only reaches activities not yet
+     * imported; one already imported is corrected in the app, or deleted there and imported again.
      *
      * UUIDv5 (SHA-1, name-based) as RFC 4122 defines it.
      */
