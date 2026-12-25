@@ -31,6 +31,10 @@ object TestDatabase {
         )
     }
 
+    /** A JDBC URL for another database on the same server, for tests that create their own. */
+    fun jdbcUrl(database: String): String =
+        "jdbc:postgresql://${container.host}:${container.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)}/$database"
+
     val dataSource: DataSource by lazy {
         val ds: HikariDataSource = Database.connect(config)
         Database.migrate(ds)
