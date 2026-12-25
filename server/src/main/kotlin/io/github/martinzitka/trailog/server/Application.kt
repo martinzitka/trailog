@@ -55,7 +55,7 @@ fun Application.trailog(
     }
 
     installHttp(config)
-    installAuth(tokens, sessions, clock)
+    installAuth(tokens, sessions, clock, config.trustedProxies)
     routing {
         healthRoutes(dataSource)
         authRoutes(config, tokens, sessions, passwords, users, invites, clock, oidc)
