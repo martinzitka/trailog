@@ -1,0 +1,30 @@
+# Optional: sign-in through an OpenID Connect identity provider such as Authentik (ADR 0030).
+# Layer it over docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.oidc.yml up -d
+#
+# Needs TRAILOG_OIDC_ISSUER and TRAILOG_OIDC_CLIENT_ID in .env and the client secret in
+# secrets/oidc_client_secret (`sh init-secrets.sh --oidc` prompts for it). infra/README.md
+# ("Sign in with Authentik") has the provider-side steps.
+# Without this file the stack runs with password sign-in only and contacts no identity provider.
+#
+# It is a separate file rather than empty settings in docker-compose.yml because the client
+# secret is a Compose secret, and Compose refuses to start when a secret's file is missing.
+
+services:
+  server:
+    environment:
+      # Exactly as the provider publishes it, trailing slash included.
+      TRAILOG_OIDC_ISSUER: ${TRAILOG_OIDC_ISSUER:?set TRAILOG_OIDC_ISSUER in .env}
+      TRAILOG_OIDC_CLIENT_ID: ${TRAILOG_OIDC_CLIENT_ID:?set TRAILOG_OIDC_CLIENT_ID in .env}
+      TRAILOG_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      # Empty values mean "not set": no group required, the default label and scopes.
+      TRAILOG_OIDC_REQUIRED_GROUP: ${TRAILOG_OIDC_REQUIRED_GROUP:-}
+      TRAILOG_OIDC_DISPLAY_NAME: ${TRAILOG_OIDC_DISPLAY_NAME:-}
+      TRAILOG_OIDC_SCOPES: ${TRAILOG_OIDC_SCOPES:-}
+    secrets:
+      - oidc_client_secret
+
+secrets:
+  oidc_client_secret:
+    file: ./secrets/oidc_client_secret

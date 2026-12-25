@@ -1,0 +1,84 @@
+# Trailog: the server and its PostgreSQL + PostGIS database, from the published image.
+#
+# No clone and no build: this file, .env.example and init-secrets.sh are all you need.
+# infra/README.md ("Install from the published image") has the steps:
+#
+#   sh init-secrets.sh          # creates secrets/db_password and secrets/jwt_secret
+#   cp .env.example .env        # then set TRAILOG_VERSION
+#   docker compose up -d
+#
+# There are no default credentials: without the secret files the stack does not start.
+#
+# The server listens on 127.0.0.1 only. Put a TLS-terminating reverse proxy in front of it
+# before anyone reaches it from another machine.
+#
+# Sign-in through an identity provider (Authentik) is an optional overlay:
+# docker-compose.oidc.yml. Without it, no identity provider is configured or contacted.
+#
+# To build the image from source instead, use infra/docker-compose.yml in a clone.
+
+name: trailog
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: trailog
+      POSTGRES_DB: trailog
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # No ports: the database is reachable only from the server, on the compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username=trailog --dbname=trailog"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  server:
+    # A version tag (e.g. 1.2.3) pins exactly what runs; updating is changing it in .env.
+    image: ghcr.io/martinzitka/trailog-server:${TRAILOG_VERSION:?set TRAILOG_VERSION in .env, e.g. TRAILOG_VERSION=1.2.3}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TRAILOG_DB_URL: jdbc:postgresql://db:5432/trailog
+      TRAILOG_DB_USER: trailog
+      TRAILOG_DB_PASSWORD_FILE: /run/secrets/db_password
+      # Signs access tokens. At least 32 bytes; rotating it signs everyone out.
+      TRAILOG_JWT_SECRET_FILE: /run/secrets/jwt_secret
+      # The origin clients reach the server at, e.g. https://trailog.example.org. It is the
+      # tokens' issuer and audience, so changing it signs everyone out.
+      TRAILOG_PUBLIC_URL: ${TRAILOG_PUBLIC_URL:-http://127.0.0.1:8080}
+      # true or false. Turn password sign-in off once an identity provider is in use.
+      TRAILOG_PASSWORD_LOGIN: ${TRAILOG_PASSWORD_LOGIN:-true}
+      # Exact browser origins allowed to call the API, comma-separated. Empty: none.
+      TRAILOG_CORS_ORIGINS: ${TRAILOG_CORS_ORIGINS:-}
+    secrets:
+      - db_password
+      - jwt_secret
+    ports:
+      # Loopback only, so the server is not reachable from the network until it sits behind
+      # a TLS-terminating reverse proxy.
+      - "127.0.0.1:${TRAILOG_HTTP_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  db_password:
+    file: ./secrets/db_password
+  jwt_secret:
+    file: ./secrets/jwt_secret
+
+volumes:
+  db-data:

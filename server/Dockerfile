@@ -2,10 +2,15 @@
 #
 #   docker build -f server/Dockerfile -t trailog-server .
 #
-# infra/docker-compose.yml does this for you. See infra/README.md.
+# infra/docker-compose.yml does this for you. See infra/README.md. Release images are built by
+# .github/workflows/server-image.yml and published to ghcr.io (ADR 0036).
 
 # --- Build -------------------------------------------------------------------------------
-FROM eclipse-temurin:17-jdk-noble AS build
+# Runs on the builder's own platform even in a multi-platform build (ADR 0036): installDist
+# produces JVM bytecode and scripts, identical for every target, so building it once natively
+# avoids running Gradle under emulation. Only the runtime stage below is per-platform. A plain
+# `docker build` sets BUILDPLATFORM to the host's platform, so nothing changes there.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:17-jdk-noble AS build
 
 WORKDIR /src
 
