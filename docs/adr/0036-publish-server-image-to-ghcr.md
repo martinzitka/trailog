@@ -111,8 +111,9 @@ The image carries the standard OCI labels (`source`, `revision`, `created`, `tit
 to the repository on GitHub. The descriptions are also set as index annotations, because a
 multi-arch image is an index and that is where ghcr.io looks.
 
-`org.opencontainers.image.licenses` is not set by hand: the repository has no license yet
-(README: "TBD"). `metadata-action` fills it in from the repository's license once one is added.
+`org.opencontainers.image.licenses` is not set by hand: `metadata-action` fills it in from the
+license GitHub detects for the repository, `AGPL-3.0` since the `LICENSE` file was added after
+this ADR.
 
 ### Install bundle
 
