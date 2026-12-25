@@ -65,6 +65,78 @@ fresh volume the server log shows Flyway applying the schema:
 Migrating schema "public" to version "1 - foundation"
 ```
 
+## Install from the published image
+
+The steps above build the image from a clone. To run Trailog without cloning or building,
+use the image published at `ghcr.io/martinzitka/trailog-server`
+([ADR 0036](../docs/adr/0036-publish-server-image-to-ghcr.md)), for `linux/amd64` and
+`linux/arm64`. This is also the way for runtimes that can only pull an image from a registry.
+
+| Tag | What it is |
+|---|---|
+| `1.2.3` | one release, never changed. Pin this. |
+| `1.2` | the newest `1.2.x` release |
+| `latest` | the newest release |
+| `main` | the newest development build. For testing, not for a server you rely on. |
+
+Until the first release is tagged, only `main` exists: download the files from `main` too.
+
+The files in [`install/`](install/) are all you need. Download them from the same release tag
+you are going to run (replace `v1.2.3`), into a directory of their own:
+
+```bash
+mkdir trailog && cd trailog
+base=https://raw.githubusercontent.com/martinzitka/trailog/v1.2.3/infra/install
+curl -fsSLO "$base/docker-compose.yml"
+curl -fsSL -o .env.example "$base/.env.example"
+curl -fsSLO "$base/init-secrets.sh"
+# Only for sign-in through an identity provider:
+curl -fsSLO "$base/docker-compose.oidc.yml"
+```
+
+Then create the secrets, pick the version and start:
+
+```bash
+sh init-secrets.sh              # secrets/db_password and secrets/jwt_secret
+cp .env.example .env            # set TRAILOG_VERSION=1.2.3, and the other settings
+docker compose up -d
+docker compose ps               # both services "healthy"
+curl http://127.0.0.1:8080/health
+```
+
+`init-secrets.sh` generates the files with `openssl`, with the modes described in step 1 above,
+and never overwrites one that exists. `TRAILOG_VERSION` has no default: the stack does not start
+until it is set.
+
+For sign-in through Authentik, run `sh init-secrets.sh --oidc` (it asks for the client secret),
+set the `TRAILOG_OIDC_*` lines in `.env` and start with both files:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.oidc.yml up -d
+```
+
+Everything else in this README applies with these files in place of `infra/docker-compose.yml`
+and `infra/docker-compose.oidc.yml`, and `secrets/` in place of `infra/secrets/`.
+
+**Updating** is changing the tag. Read the release notes, set the new `TRAILOG_VERSION` in
+`.env`, then:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+The server applies any new database migrations at start. Migrations only go forward, so going
+back to an older version after a newer one has started is not supported: take a backup before
+updating. If a release changes the files in `install/`, its release notes say so; download them
+again from the new tag.
+
+To check that an image was built from this repository by its workflow:
+
+```bash
+gh attestation verify oci://ghcr.io/martinzitka/trailog-server:1.2.3 --owner martinzitka
+```
+
 ## Sign in with Authentik
 
 Optional. Trailog can sign people in through an OpenID Connect identity provider. These steps
@@ -260,8 +332,10 @@ that the Eclipse Temurin base image ships.
 
 ## Not covered yet
 
-This stack is deliberately not ready for the public internet. **M3.5** adds the deployment
-guide: TLS, a reverse proxy, exposure beyond the host, and backups. Until then:
+Both stacks publish the server on `127.0.0.1` only. To reach it from other machines, put it
+behind a TLS-terminating reverse proxy as described in
+[`docs/deployment.md`](../docs/deployment.md), which also covers `TRAILOG_TRUSTED_PROXIES`, an
+external PostgreSQL and backups. Until then:
 
 - Keep the server on `127.0.0.1`. Do not change the published address to reach it from other
   machines.
