@@ -182,4 +182,15 @@ The commands need only `TRAILOG_DB_URL`, `TRAILOG_DB_USER` and `TRAILOG_DB_PASSW
 
 ## License
 
-TBD.
+Copyright (C) 2026 Martin Zítka
+
+Trailog is free software: you can redistribute it and/or modify it under the terms of the
+[GNU Affero General Public License, version 3](LICENSE) as published by the Free Software
+Foundation. It is distributed WITHOUT ANY WARRANTY; see the license for details.
+
+The license covers the whole repository and every earlier commit in its history, including
+those made before the `LICENSE` file was added, and the container images built from it.
+
+The AGPL asks one thing beyond the GPL: if you run a **modified** Trailog server for other
+people over a network, you must offer them the source code of your version. Running it
+unmodified, or only for yourself, asks nothing of you.
