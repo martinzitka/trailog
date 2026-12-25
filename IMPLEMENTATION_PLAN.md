@@ -664,11 +664,20 @@ feed lets each device pull what changed elsewhere. The server side ships first; 
   This is why raw data is preserved; make sure it actually works.
 
 ### M3.5 Deployment and data rights
-- Docker Compose: Postgres/PostGIS, server, reverse proxy.
-- Deployment documentation covering the recommendations in `CLAUDE.md`.
-- Encrypted backup procedure (Restic or Borg), documented and verified by an actual
-  restore.
-- "Export all my data" and "delete my account and all its data" endpoints.
+- [x] Docker Compose: Postgres/PostGIS and the server (`infra/`). The reverse proxy is the
+      operator's own, documented rather than bundled: TLS, `X-Forwarded-For`, body limit, a
+      Caddy example (`docs/deployment.md`).
+- [x] Running behind a reverse proxy: `TRAILOG_TRUSTED_PROXIES` allowlist, so the auth rate
+      limit keys on the real client address (ADR 0037).
+- [x] An external, operator-managed PostgreSQL: a non-superuser owning login, PostGIS created by
+      a superuser beforehand, a clear startup error when it is missing (ADR 0037).
+- [x] Deployment documentation covering the recommendations in `CLAUDE.md`
+      (`docs/deployment.md`).
+- [ ] Encrypted backup procedure (Restic or Borg), documented and verified by an actual
+      restore. Documented in `docs/deployment.md` (dump without the extension, restore as the
+      owner, checked against PostGIS 17-3.5); not yet verified by a restore of a real
+      deployment.
+- [ ] "Export all my data" and "delete my account and all its data" endpoints.
 
 ---
 

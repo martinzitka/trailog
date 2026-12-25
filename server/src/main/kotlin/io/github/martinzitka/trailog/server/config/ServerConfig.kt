@@ -1,5 +1,6 @@
 package io.github.martinzitka.trailog.server.config
 
+import io.github.martinzitka.trailog.server.http.TrustedProxies
 import java.io.File
 
 /**
@@ -12,6 +13,8 @@ import java.io.File
  * @property corsOrigins exact origins (scheme://host[:port]) allowed to call the API from a
  *   browser. Empty means no cross-origin access at all.
  * @property auth token signing and sign-in settings (ADR 0029).
+ * @property trustedProxies reverse proxies whose `X-Forwarded-For` is believed (ADR 0037). None by
+ *   default: the client's address is then the connection's.
  */
 data class ServerConfig(
     val host: String,
@@ -19,6 +22,7 @@ data class ServerConfig(
     val database: DatabaseConfig,
     val corsOrigins: List<String>,
     val auth: AuthConfig,
+    val trustedProxies: TrustedProxies = TrustedProxies.NONE,
 ) {
     companion object {
         fun fromEnvironment(env: Map<String, String> = System.getenv()): ServerConfig {
@@ -34,6 +38,7 @@ data class ServerConfig(
                     ?.onEach { require(isOrigin(it)) { "TRAILOG_CORS_ORIGINS: not an origin: $it" } }
                     .orEmpty(),
                 auth = AuthConfig.fromEnvironment(reader),
+                trustedProxies = TrustedProxies.parse(reader.optional("TRAILOG_TRUSTED_PROXIES")),
             )
         }
 

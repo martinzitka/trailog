@@ -56,6 +56,9 @@ services:
       TRAILOG_PASSWORD_LOGIN: ${TRAILOG_PASSWORD_LOGIN:-true}
       # Exact browser origins allowed to call the API, comma-separated. Empty: none.
       TRAILOG_CORS_ORIGINS: ${TRAILOG_CORS_ORIGINS:-}
+      # Reverse proxies whose X-Forwarded-For is believed: addresses and CIDR ranges,
+      # comma-separated. Empty: none. docs/deployment.md says what to put here.
+      TRAILOG_TRUSTED_PROXIES: ${TRAILOG_TRUSTED_PROXIES:-}
     secrets:
       - db_password
       - jwt_secret

@@ -7,6 +7,7 @@ import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ServerConfigTest {
     private val minimal = mapOf(
@@ -68,5 +69,21 @@ class ServerConfigTest {
         assertEquals(ServerConfig.fromEnvironment(minimal).database, db)
         assertEquals(10, db.maxPoolSize)
         assertFailsWith<IllegalArgumentException> { DatabaseConfig.fromEnvironment(minimal - "TRAILOG_DB_URL") }
+    }
+
+    @Test
+    fun `trusted proxies default to none and are validated at startup`() {
+        assertTrue(ServerConfig.fromEnvironment(minimal).trustedProxies.isEmpty)
+        val config = ServerConfig.fromEnvironment(
+            minimal + ("TRAILOG_TRUSTED_PROXIES" to "192.0.2.10, 198.51.100.0/24,2001:db8::/32"),
+        )
+        assertEquals(
+            "TrustedProxies(192.0.2.10/32, 198.51.100.0/24, 2001:db8:0:0:0:0:0:0/32)",
+            config.trustedProxies.toString(),
+        )
+        val e = assertFailsWith<IllegalArgumentException> {
+            ServerConfig.fromEnvironment(minimal + ("TRAILOG_TRUSTED_PROXIES" to "192.0.2.10, caddy"))
+        }
+        assertEquals("TRAILOG_TRUSTED_PROXIES: not an IP address or CIDR range: caddy", e.message)
     }
 }

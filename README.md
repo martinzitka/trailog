@@ -83,9 +83,10 @@ docker compose -f infra/docker-compose.yml up -d --build
 curl http://127.0.0.1:8080/health   # {"status":"ok"}
 ```
 
-It listens on `127.0.0.1` only. See [`infra/README.md`](infra/README.md) for file permissions,
-logs, and what is not covered yet (TLS, reverse proxy and backups come in M3.5). Building the
-server image needs no Android SDK.
+It listens on `127.0.0.1` only. See [`infra/README.md`](infra/README.md) for file permissions
+and logs, and [`docs/deployment.md`](docs/deployment.md) for running it for real: TLS behind a
+reverse proxy, an external PostgreSQL, accounts and backups. Building the server image needs no
+Android SDK.
 
 ## Install on a device
 
