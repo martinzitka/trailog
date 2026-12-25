@@ -332,8 +332,10 @@ that the Eclipse Temurin base image ships.
 
 ## Not covered yet
 
-This stack is deliberately not ready for the public internet. **M3.5** adds the deployment
-guide: TLS, a reverse proxy, exposure beyond the host, and backups. Until then:
+Both stacks publish the server on `127.0.0.1` only. To reach it from other machines, put it
+behind a TLS-terminating reverse proxy as described in
+[`docs/deployment.md`](../docs/deployment.md), which also covers `TRAILOG_TRUSTED_PROXIES`, an
+external PostgreSQL and backups. Until then:
 
 - Keep the server on `127.0.0.1`. Do not change the published address to reach it from other
   machines.
